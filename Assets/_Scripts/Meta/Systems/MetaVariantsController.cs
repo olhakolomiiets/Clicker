@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,6 +31,24 @@ public class MetaVariantsController : MonoBehaviour
 
     private GeneralGameData gameData;
     private MetaGameRules _metaGameRules;
+    private GameManager _gameManager;
+    internal bool CanChangeProgress => _gameManager != null &&
+        _gameManager.IsPlanetDataRestored && !SaveSystem.IsRecoveryRequired;
+
+    internal void BindSaveContext(GameManager gameManager)
+    {
+        _gameManager = gameManager;
+        ValidateUniqueIds();
+        objectsToActivate.Clear();
+        foreach (var item in items)
+        {
+            item.BindSaveContext(this);
+            var planetObject = item.GetComponent<PlanetObject>();
+            if (planetObject == null)
+                throw new InvalidOperationException($"Missing PlanetObject: {item.itemId}.");
+            objectsToActivate.Add(planetObject);
+        }
+    }
 
     public event Action OnVariantOpened;
     public event Action<double> OnVariantBuyButonClicked, OnVariantObjectAddButtonClicked;
@@ -50,16 +69,17 @@ public class MetaVariantsController : MonoBehaviour
             PlanetObject obj = controller.GetComponent<PlanetObject>();
             objectsToActivate.Add(obj);
 
+            controller.OnVariantPanelOpened -= OpenVariantPanel;
             controller.OnVariantPanelOpened += OpenVariantPanel;
         }
 
+        _closeButton.onClick.RemoveListener(CloseVariantPanel);
         _closeButton.onClick.AddListener(CloseVariantPanel);
-
-        LoadFromES3();
     }
 
     public void OpenVariantPanel(MetaVariantItemController item)
     {
+        if (!CanChangeProgress) return;
         Debug.Log(
             $"[Variants] OPEN | " +
             $"Controller: {controllerId} | " +
@@ -156,7 +176,7 @@ public class MetaVariantsController : MonoBehaviour
 
         foreach (var btn in _variantButtonList)
         {
-            btn.ToggleBuyButton(gameData.Diamonds >= btn.Price);
+            btn.ToggleBuyButton(CanChangeProgress && gameData.Diamonds >= btn.Price);
             btn.UpdateButtonText(_variant.state[btn.Index].isActive, _variant.state[btn.Index].isBought);
         }
     }
@@ -174,7 +194,7 @@ public class MetaVariantsController : MonoBehaviour
 
     private bool TryPurchaseVariant(double price)
     {
-        return _metaGameRules != null && _metaGameRules.TryHandleVariantItem(price);
+        return CanChangeProgress && _metaGameRules != null && _metaGameRules.TryHandleVariantItem(price);
     }
 
     private void ConnectEvents(int i, MetaObjectController itemController)
@@ -198,54 +218,90 @@ public class MetaVariantsController : MonoBehaviour
 
     public void LoadFromSave(VariantsControllerSaveData data)
     {
-        ValidateUniqueIds();
-
+        ValidateSaveData(data);
         itemCount = data.variantCount;
-
-        foreach (var itemData in data.items)
+        foreach (var controller in items)
         {
-            var controller = items.FirstOrDefault(c => c.itemId == itemData.id);
-            if (controller == null)
+            var itemData = data.items.FirstOrDefault(s => s.id == controller.itemId) ??
+                new ItemControllerSaveData { id = controller.itemId };
+            controller.LoadFromSave(itemData);
+            controller.gameObject.SetActive(controller.isActive);
+        }
+    }
+
+    internal VariantsControllerSaveData ReadSaveData()
+    {
+        ValidateUniqueIds();
+        JObject json = ReadJsonSnapshot(ES3_FILE, Es3Key);
+        if (json == null)
+            return new VariantsControllerSaveData { id = controllerId };
+        RequireField(json, "id", JTokenType.String);
+        RequireField(json, "variantCount", JTokenType.Integer);
+        var savedItems = (JArray)RequireField(json, "items", JTokenType.Array);
+        foreach (var token in savedItems)
+        {
+            if (token is not JObject item)
+                throw new InvalidOperationException($"Invalid item in {Es3Key}.");
+            RequireField(item, "id", JTokenType.String);
+            bool active = RequireField(item, "isActive", JTokenType.Boolean).Value<bool>();
+            JToken variants = item["variants"];
+            if (variants == null || variants.Type == JTokenType.Null)
             {
-                Debug.LogWarning($"[LOAD /// MetaVariantsController] No controller for id='{itemData.id}' in scene '{controllerId}'.");
+                if (active) throw new InvalidOperationException($"Missing variants in {Es3Key}.");
+                item["variants"] = new JArray();
                 continue;
             }
-
-            bool hasVariant = itemData.variants != null && itemData.variants.Any(v => v.isBought || v.isActive);
-            bool shouldBeActive = itemData.isActive || hasVariant;
-
-            controller.isActive = shouldBeActive;
-            controller.gameObject.SetActive(shouldBeActive);
-
-            itemData.isActive = shouldBeActive;
-
-            controller.LoadFromSave(itemData);
+            ValidatePurchaseFlags(variants);
         }
+        var data = json.ToObject<VariantsControllerSaveData>();
+        ValidateSaveData(data);
+        return data;
+    }
 
-        Debug.Log($"[LOAD /// MetaVariantsController] ControllerId={controllerId}, Items loaded.");
+    internal void ValidateSaveData(VariantsControllerSaveData data)
+    {
+        ValidateUniqueIds();
+        if (data == null || data.id != controllerId || data.items == null ||
+            data.variantCount < 0 || data.variantCount > items.Count || data.items.Count > items.Count)
+            throw new InvalidOperationException($"Invalid group snapshot: {Es3Key}.");
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var saved in data.items)
+        {
+            var item = saved == null ? null : items.FirstOrDefault(i => i.itemId == saved.id);
+            if (item == null || !ids.Add(saved.id))
+                throw new InvalidOperationException($"Unknown or duplicate item in {Es3Key}.");
+            item.ValidateSaveData(saved);
+        }
     }
 
     public void SaveToES3()
     {
-        var json = JsonUtility.ToJson(GetSaveData(), true);
-        ES3.Save(Es3Key, json, ES3_FILE);
-        Debug.Log($"[ES3 SAVE] {controllerId}\n{json}");
+        if (!CanChangeProgress)
+            throw new InvalidOperationException("Meta progress is not restored.");
+        try
+        {
+            var data = GetSaveData();
+            ValidateSaveData(data);
+            ES3.Save(Es3Key, JsonUtility.ToJson(data, true), ES3_FILE);
+        }
+        catch
+        {
+            _gameManager.InvalidateSaveData();
+            throw;
+        }
+    }
+
+    internal void SaveVariantSelection()
+    {
+        SaveToES3();
+        if (!_gameManager.TrySaveGeneralGameData())
+            throw new InvalidOperationException("Meta purchase balance could not be saved.");
     }
 
     public void LoadFromES3()
     {
-        if (!ES3.KeyExists(Es3Key, ES3_FILE)) return;
-        var json = ES3.Load<string>(Es3Key, ES3_FILE);
-        if (string.IsNullOrEmpty(json)) return;
-
-        var data = JsonUtility.FromJson<VariantsControllerSaveData>(json);
-        if (data == null || data.items == null || data.items.Count == 0) return;
-
-        LoadFromSave(data);
-    }
-    private void OnApplicationPause(bool pause)
-    {
-        if (pause) SaveToES3();
+        try { LoadFromSave(ReadSaveData()); }
+        catch { _gameManager?.InvalidateSaveData(); throw; }
     }
     private void OnDisable()
     {
@@ -253,12 +309,6 @@ public class MetaVariantsController : MonoBehaviour
 
         foreach (var controller in items)
             controller.OnVariantPanelOpened -= OpenVariantPanel;
-
-        SaveToES3();
-    }
-    private void OnDestroy()
-    {
-        SaveToES3();
     }
 
     #endregion
@@ -273,6 +323,7 @@ public class MetaVariantsController : MonoBehaviour
 
     internal bool CanAddObject(int maxCount)
     {
+        if (!CanChangeProgress) return false;
         return _firstTutorialAdd
             ? !_firstTutorialAddQueued && items.Count > 0 && !items[0].isActive
             : itemCount >= 0 && itemCount < maxCount;
@@ -280,15 +331,14 @@ public class MetaVariantsController : MonoBehaviour
 
     public void ActivateNextObject()
     {
+        if (!CanAddObject(objectsToActivate.Count) || objectsToActivate.Count == 0) return;
         if (_firstTutorialAdd)
         {
-            if (!CanAddObject(objectsToActivate.Count) || objectsToActivate.Count == 0)
-                return;
-
             // A saved cursor can already point past an interrupted first placement.
             _firstTutorialAddQueued = true;
             itemCount = Mathf.Max(itemCount, 1);
             objectPlaceRotator.AddToNeedToShowList(objectsToActivate[0]);
+            SaveToES3();
             return;
         }
 
@@ -296,10 +346,7 @@ public class MetaVariantsController : MonoBehaviour
         {
             objectPlaceRotator.AddToNeedToShowList(objectsToActivate[itemCount]);
             itemCount++;
-        }
-        else
-        {
-            itemCount = 0;
+            SaveToES3();
         }
     }
 
@@ -318,12 +365,82 @@ public class MetaVariantsController : MonoBehaviour
 
     private void ValidateUniqueIds()
     {
-        var dups = items.GroupBy(i => i.itemId)
-                        .Where(g => g.Count() > 1)
-                        .Select(g => g.Key)
-                        .ToList();
-        if (dups.Count > 0)
-            Debug.LogError($"[LOAD /// MetaVariantsController] Duplicate itemId(s) in '{controllerId}': {string.Join(", ", dups)}");
+        if (string.IsNullOrWhiteSpace(controllerId))
+            throw new InvalidOperationException("Missing Meta group controllerId.");
+        if (items == null)
+            throw new InvalidOperationException($"Missing Meta items list: group='{controllerId}'.");
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            if (item == null)
+            {
+                string reason = ReferenceEquals(item, null) ? "missing" : "destroyed";
+                string id = ReferenceEquals(item, null) ? "<unavailable>" : item.itemId;
+                throw new InvalidOperationException(
+                    $"Unavailable Meta component: group='{controllerId}', index={index}, id='{id}', reason={reason}.");
+            }
+            if (string.IsNullOrWhiteSpace(item.itemId))
+                throw new InvalidOperationException(
+                    $"Missing Meta itemId: group='{controllerId}', index={index}.");
+            if (indices.TryGetValue(item.itemId, out int previousIndex))
+                throw new InvalidOperationException(
+                    $"Duplicate Meta itemId: group='{controllerId}', index={index}, id='{item.itemId}', firstIndex={previousIndex}.");
+            indices.Add(item.itemId, index);
+        }
+        foreach (var item in items)
+            item.ValidateConfiguration();
+    }
+
+    // Validate the complete file: a missing key is safe only in a readable ES3 container.
+    internal static JToken ReadStoredValue(string file, string key)
+    {
+        if (!ES3.FileExists(file)) return null;
+        JObject contents = ParseObject(ES3.LoadRawString(file));
+        foreach (var property in contents.Properties())
+        {
+            if (property.Value is not JObject stored || stored["__type"]?.Type != JTokenType.String ||
+                stored.Property("value") == null)
+                throw new InvalidOperationException($"Invalid ES3 container: {file}.");
+        }
+        if (!contents.TryGetValue(key, out JToken entry)) return null;
+        if (entry is not JObject wrapper || wrapper["__type"]?.Type != JTokenType.String ||
+            wrapper["value"] == null || wrapper["value"].Type == JTokenType.Null)
+            throw new InvalidOperationException($"Invalid ES3 entry: {file}/{key}.");
+        return wrapper["value"];
+    }
+
+    internal static JObject ReadJsonSnapshot(string file, string key)
+    {
+        JToken value = ReadStoredValue(file, key);
+        if (value == null) return null;
+        if (value.Type != JTokenType.String)
+            throw new InvalidOperationException($"Invalid JSON snapshot: {file}/{key}.");
+        return ParseObject(ES3.Load<string>(key, file));
+    }
+
+    private static JObject ParseObject(string json) => JObject.Parse(json,
+        new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+
+    internal static JToken RequireField(JObject json, string field, JTokenType type)
+    {
+        JToken value = json[field];
+        if (value == null || value.Type != type)
+            throw new InvalidOperationException($"Invalid Meta field: {field}.");
+        return value;
+    }
+
+    internal static void ValidatePurchaseFlags(JToken values)
+    {
+        if (values is not JArray array)
+            throw new InvalidOperationException("Invalid Meta purchase list.");
+        foreach (var value in array)
+        {
+            if (value is not JObject flags)
+                throw new InvalidOperationException("Invalid Meta purchase entry.");
+            RequireField(flags, "isBought", JTokenType.Boolean);
+            RequireField(flags, "isActive", JTokenType.Boolean);
+        }
     }
 }
 

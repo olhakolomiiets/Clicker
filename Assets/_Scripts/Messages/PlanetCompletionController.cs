@@ -27,11 +27,18 @@ namespace PlanetBuilder.Messages
         [SerializeField] private GameObject _contractWindow;
         [SerializeField] private MMF_Player _purchaseFeedbacks;
 
+        [Header("Temporary Creation Purchase Trigger")]
+        [SerializeField] private bool _autoShowAfterCreationPurchase;
+        [Tooltip("Zero-based Creation category index. Enable only on the factory's planet.")]
+        [SerializeField, Min(0)] private int _completionCreationIndex;
+        [SerializeField] private PlanetObject _completionCreationObject;
+        [SerializeField] private ObjectPlaceRotator _completionObjectPlaceRotator;
+
         [Header("Completion Video")]
         [SerializeField] private MetaTutorialVideoView _videoView;
         [SerializeField] private VideoClip _videoClip;
         [SerializeField] private List<string> _dialogTextKeys = new();
-        [SerializeField] private string _finalButtonTextKey = "planet_completion_start_new_project";
+        [SerializeField] private bool _closeVideoInsteadOfSceneTransition;
 
         private MessageManager _messageManager;
         private DialogManager _dialogManager;
@@ -48,6 +55,9 @@ namespace PlanetBuilder.Messages
         private bool _purchaseConfirmed;
         private bool _purchaseSucceeded;
         private Coroutine _purchaseVideoRoutine;
+        private Coroutine _creationVideoRoutine;
+        // shortcut: no recovery across restarts; add durable completion state next release.
+        private bool _creationVideoRequested;
         private readonly WaitForSecondsRealtime _purchaseRetryDelay = new(0.1f);
 
         private void OnEnable()
@@ -55,12 +65,20 @@ namespace PlanetBuilder.Messages
             _dialogId = "PlanetCompletion." + gameObject.scene.name;
             _confirmedTargetSceneName = null;
             _transitionRequested = false;
+            if (_autoShowAfterCreationPurchase && _gameRules != null)
+                _gameRules.OnItemFirstPurchaseConfirmed += HandleCompletionCreationPurchased;
         }
 
         private void OnDisable()
         {
             if (_gameRules != null)
+            {
                 _gameRules.OnPlanetPurchasedConfirmed -= HandlePlanetPurchasedConfirmed;
+                _gameRules.OnItemFirstPurchaseConfirmed -= HandleCompletionCreationPurchased;
+            }
+            if (_creationVideoRoutine != null)
+                StopCoroutine(_creationVideoRoutine);
+            _creationVideoRoutine = null;
             if (_purchaseVideoRoutine != null)
                 StopCoroutine(_purchaseVideoRoutine);
             _purchaseVideoRoutine = null;
@@ -85,8 +103,7 @@ namespace PlanetBuilder.Messages
             if (!LastSceneLoader.TryGetSceneId(gameObject.scene.name, out int sceneId) || sceneId <= 0 ||
                 _gameManager == null || _gameUI == null || _uiController == null ||
                 _videoView == null || !_videoView.IsConfigured || _videoClip == null ||
-                _dialogTextKeys == null || _dialogTextKeys.Count == 0 ||
-                string.IsNullOrWhiteSpace(_finalButtonTextKey))
+                _dialogTextKeys == null || _dialogTextKeys.Count == 0)
             {
                 return false;
             }
@@ -106,6 +123,57 @@ namespace PlanetBuilder.Messages
                     return false;
             }
             return true;
+        }
+
+        private void HandleCompletionCreationPurchased(int index)
+        {
+            if (!isActiveAndEnabled || !_autoShowAfterCreationPurchase || _creationVideoRequested ||
+                index != _completionCreationIndex || _showing || _transitionRequested ||
+                _purchaseInProgress || _purchaseVideoRoutine != null)
+                return;
+            if (!HasConfiguration() || _gameRules == null || !_gameRules.IsPrepared ||
+                !_gameManager.IsPlanetDataRestored || _gameManager.PlanetCompletionVideoConfirmed ||
+                _gameRules.GetItemCount(index) != 1 || _completionCreationObject == null ||
+                _completionObjectPlaceRotator == null || _gameRules.gameObject.scene != gameObject.scene ||
+                _completionCreationObject.gameObject.scene != gameObject.scene ||
+                _completionObjectPlaceRotator.gameObject.scene != gameObject.scene)
+            {
+                Debug.LogWarning("[PlanetCompletion] Assign the Creation index, PlanetObject and ObjectPlaceRotator from this scene.", this);
+                return;
+            }
+
+            _creationVideoRequested = true;
+            _creationVideoRoutine = StartCoroutine(ShowAfterCompletionCreationPurchase());
+        }
+
+        private IEnumerator ShowAfterCompletionCreationPurchase()
+        {
+            // Allow all purchase callbacks to finish before observing the appearance state.
+            yield return null;
+            bool hasAppeared = false;
+            while (isActiveAndEnabled && gameObject.scene.isLoaded && !_showing && !_transitionRequested &&
+                   _completionCreationObject != null && _completionObjectPlaceRotator != null &&
+                   _gameManager != null && _gameUI != null && _uiController != null && _videoView != null)
+            {
+                bool active = _completionCreationObject.gameObject.activeInHierarchy;
+                if (!_completionObjectPlaceRotator.isActiveAndEnabled || !_completionCreationObject.enabled ||
+                    (hasAppeared && !active))
+                    break;
+                hasAppeared |= active;
+
+                if (active && !_completionObjectPlaceRotator.IsProcessingPurchase &&
+                    !_completionCreationObject.IsPurchaseEffectPlaying)
+                {
+                    if (_uiController.IsShopDisplayed)
+                        _uiController.ToggleUpgradeStorePanel();
+                    if (_uiController.isLevelsDisplayed)
+                        _uiController.ToggleLevelsPanel();
+                    if (HasConfiguration() && ResolveInfrastructure() && !_messageManager.HasActiveMessages)
+                        ShowCompletionVideo();
+                }
+                yield return null;
+            }
+            _creationVideoRoutine = null;
         }
 
         private bool ResolveInfrastructure()
@@ -247,6 +315,7 @@ namespace PlanetBuilder.Messages
         private bool CanStart()
         {
             if (!isActiveAndEnabled || _showing || _transitionRequested ||
+                (_closeVideoInsteadOfSceneTransition && _gameManager.PlanetCompletionVideoConfirmed) ||
                 !_gameManager.IsPlanetCompletionReady || !ResolveInfrastructure() || IsTutorialActive() ||
                 Time.timeScale <= 0f || _loadingScreen.IsShowing || _videoView == null || !_videoView.IsConfigured ||
                 _videoView.gameObject.activeSelf ||
@@ -263,8 +332,6 @@ namespace PlanetBuilder.Messages
 
         private bool HasDialogTranslations()
         {
-            if (string.IsNullOrWhiteSpace(LeanLocalization.GetTranslationText(_finalButtonTextKey, null)))
-                return false;
             for (int i = 0; i < _dialogTextKeys.Count; i++)
             {
                 if (string.IsNullOrWhiteSpace(LeanLocalization.GetTranslationText(_dialogTextKeys[i], null)))
@@ -301,7 +368,7 @@ namespace PlanetBuilder.Messages
 
             _showing = true;
             _videoView.DialogView.SetPortraitHidden(true);
-            _videoView.Show(_videoClip, _dialogId, _finalButtonTextKey,
+            _videoView.Show(_videoClip, _dialogId,
                 canSkip: false, onVideoCompleted: null, onCompleted: HandleConfirmed, loopUntilConfirmed: true);
             _videoView.SetConfirmationHandler(TryConfirm);
             if (_videoView.isActiveAndEnabled && _dialogManager.StartDialog(_activeDialog) && _showing)
@@ -335,6 +402,9 @@ namespace PlanetBuilder.Messages
             {
                 return false;
             }
+
+            if (_closeVideoInsteadOfSceneTransition)
+                return _gameManager.TryConfirmPlanetCompletion();
 
             if (!TryResolveTargetScene(out string targetSceneName))
                 return false;
@@ -370,6 +440,12 @@ namespace PlanetBuilder.Messages
 
         private void HandleConfirmed()
         {
+            if (_closeVideoInsteadOfSceneTransition)
+            {
+                StopPresentation();
+                return;
+            }
+
             _showing = false;
             _transitionRequested = true;
             _loadingScreen.LoadBuiltInScene(_confirmedTargetSceneName);

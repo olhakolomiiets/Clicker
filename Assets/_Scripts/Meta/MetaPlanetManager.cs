@@ -1,6 +1,7 @@
 using Firebase.Analytics;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 public class MetaPlanetManager : MonoBehaviour
@@ -25,6 +26,87 @@ public class MetaPlanetManager : MonoBehaviour
     [SerializeField] private List<MetaUpgradeItemController> _upgradeControllerList;
     [SerializeField] private List<MetaUpgradeItemData> _upgradeItemDataList;
     private List<MetaUpgradeObjectController> _upgradeObjectsList = new();
+    private MetaPlanetMaterialController[] _materialControllers = Array.Empty<MetaPlanetMaterialController>();
+
+    internal Action PrepareSaveRestoration(GameManager gameManager)
+    {
+        if (_variants == null || _variantItemDataList == null ||
+            _variants.Count != _variantItemDataList.Count ||
+            _upgradeControllerList == null || _upgradeItemDataList == null ||
+            _upgradeControllerList.Count != _upgradeItemDataList.Count)
+            throw new InvalidOperationException("Meta controller lists do not match their catalogues.");
+
+        var groups = GetSceneComponents<MetaVariantsController>();
+        var upgrades = GetSceneComponents<MetaUpgradeItemController>();
+        _materialControllers = GetSceneComponents<MetaPlanetMaterialController>();
+        if (groups.Length != _variants.Count || groups.Any(g => !_variants.Contains(g)) ||
+            groups.Select(g => g.controllerId).Distinct(StringComparer.Ordinal).Count() != groups.Length ||
+            upgrades.Length != _upgradeControllerList.Count || upgrades.Any(u => !_upgradeControllerList.Contains(u)) ||
+            upgrades.Select(u => u.SaveId).Distinct(StringComparer.Ordinal).Count() != upgrades.Length ||
+            _materialControllers.Select(m => m.SaveId).Distinct(StringComparer.Ordinal).Count() != _materialControllers.Length)
+            throw new InvalidOperationException("Unknown or duplicate Meta save controller.");
+
+        var groupSaves = new List<VariantsControllerSaveData>();
+        for (int i = 0; i < _variants.Count; i++)
+        {
+            var group = _variants[i];
+            if (group == null || _variantItemDataList[i] == null || group.items == null ||
+                _variantItemDataList[i].Quantity != group.items.Count)
+                throw new InvalidOperationException("Meta group quantity does not match its objects.");
+            group.BindSaveContext(gameManager);
+            groupSaves.Add(group.ReadSaveData());
+        }
+        var upgradeSaves = new List<ItemUpgradeSaveData>();
+        for (int i = 0; i < _upgradeControllerList.Count; i++)
+        {
+            var upgrade = _upgradeControllerList[i];
+            if (upgrade == null || upgrade.data == null || upgrade.data != _upgradeItemDataList[i] ||
+                upgrade.SaveId != upgrade.data.SaveId)
+                throw new InvalidOperationException("Meta upgrade SaveId does not match its catalogue.");
+            upgrade.BindSaveContext(gameManager);
+            var save = MetaUpgradeItemController.ReadValidatedSaveData(upgrade.SaveId, upgrade.data) ??
+                new ItemUpgradeSaveData();
+            MetaUpgradeItemController.ValidateSaveData(save, upgrade.data);
+            upgradeSaves.Add(save);
+        }
+        var materialSaves = new List<PlanetMaterialControllerSaveData>();
+        foreach (var material in _materialControllers)
+        {
+            material.BindSaveContext(gameManager);
+            materialSaves.Add(material.ReadSaveData());
+        }
+
+        // Nothing is applied until every component and dependent effect has been checked.
+        return () =>
+        {
+            for (int i = 0; i < _variants.Count; i++)
+                _variants[i].LoadFromSave(groupSaves[i]);
+            for (int i = 0; i < _upgradeControllerList.Count; i++)
+                _upgradeControllerList[i].LoadFromSave(upgradeSaves[i]);
+            for (int i = 0; i < _materialControllers.Length; i++)
+                _materialControllers[i].LoadFromSave(materialSaves[i]);
+        };
+    }
+
+    private T[] GetSceneComponents<T>() where T : Component
+    {
+        var components = new List<T>();
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+            components.AddRange(root.GetComponentsInChildren<T>(true));
+        return components.ToArray();
+    }
+
+    internal void SaveMetaProgress()
+    {
+        // Prevalidate all runtime snapshots before the first ES3 write.
+        foreach (var group in _variants) group.ValidateSaveData(group.GetSaveData());
+        foreach (var upgrade in _upgradeControllerList)
+            MetaUpgradeItemController.ValidateSaveData(upgrade.GetSaveData(), upgrade.data);
+        foreach (var material in _materialControllers) material.ValidateSaveData(material.GetSaveData());
+        foreach (var group in _variants) group.SaveToES3();
+        foreach (var upgrade in _upgradeControllerList) upgrade.SaveToES3();
+        foreach (var material in _materialControllers) material.SaveToES3();
+    }
 
     public event Action<int> OnVariantBuyButonClicked, OnUpgradeBuyButonClicked, OnVariantObjectAddButtonClicked, OnUpgradeObjectAddButtonClicked;
     public event Action OnVariantOpened, OnUpgradeOpened;

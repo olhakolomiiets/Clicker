@@ -4,69 +4,47 @@ using UnityEngine;
 
 public class MetaUpgradeEffects
 {
-    private const string ES3_FILE = "meta_upgrades.es3";
-
-    private readonly Dictionary<ItemData, double> _incomeMultipliers = new();
-    private readonly Dictionary<ItemData, double> _timeMultipliers = new();
+    private Dictionary<ItemData, double> _incomeMultipliers = new();
+    private Dictionary<ItemData, double> _timeMultipliers = new();
 
     public void Rebuild(IEnumerable<MetaUpgradeItemData> configs)
     {
-        _incomeMultipliers.Clear();
-        _timeMultipliers.Clear();
+        var incomeMultipliers = new Dictionary<ItemData, double>();
+        var timeMultipliers = new Dictionary<ItemData, double>();
 
         if (configs == null)
+        {
+            _incomeMultipliers = incomeMultipliers;
+            _timeMultipliers = timeMultipliers;
             return;
+        }
 
         HashSet<string> processedIds = new();
 
         foreach (var config in configs)
         {
-            if (config == null ||
-                config.EffectType == MetaUpgradeEffectType.None ||
-                config.Upgrades == null ||
-                config.Upgrades.Count == 0 ||
-                config.TargetItems == null)
-                continue;
+            if (config == null) continue;
 
             if (string.IsNullOrWhiteSpace(config.SaveId))
             {
-                Debug.LogWarning($"[MetaUpgradeEffects] Missing SaveId: {config.name}");
-                continue;
+                throw new InvalidOperationException($"[MetaUpgradeEffects] Missing SaveId: {config.name}");
             }
 
             if (!processedIds.Add(config.SaveId))
             {
-                Debug.LogWarning($"[MetaUpgradeEffects] Duplicate SaveId: {config.SaveId}");
-                continue;
+                throw new InvalidOperationException($"[MetaUpgradeEffects] Duplicate SaveId: {config.SaveId}");
             }
 
-            string key = $"upgrade.{config.SaveId}";
-
-            if (!ES3.KeyExists(key, ES3_FILE))
-                continue;
-
-            ItemUpgradeSaveData save;
-
-            try
-            {
-                save = ES3.Load<ItemUpgradeSaveData>(key, ES3_FILE);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[MetaUpgradeEffects] Load failed: {key} | {e.Message}");
-                continue;
-            }
+            ItemUpgradeSaveData save = MetaUpgradeItemController.ReadValidatedSaveData(config.SaveId, config);
 
             if (save == null || !save.isActive)
                 continue;
 
-            int level = save.upgradeLevel;
+            if (config.EffectType == MetaUpgradeEffectType.None) continue;
+            if (config.TargetItems == null)
+                throw new InvalidOperationException($"[MetaUpgradeEffects] Missing targets: {config.SaveId}");
 
-            if (level < 0 || level >= config.Upgrades.Count)
-            {
-                Debug.LogWarning($"[MetaUpgradeEffects] Invalid level: {key} ({level})");
-                continue;
-            }
+            int level = save.upgradeLevel;
 
             double multiplier = config.Upgrades[level].BonusValue;
 
@@ -74,8 +52,7 @@ public class MetaUpgradeEffects
                 double.IsInfinity(multiplier) ||
                 multiplier <= 0)
             {
-                Debug.LogWarning($"[MetaUpgradeEffects] Invalid multiplier: {key}");
-                continue;
+                throw new InvalidOperationException($"[MetaUpgradeEffects] Invalid multiplier: {config.SaveId}");
             }
 
             Dictionary<ItemData, double> targetDictionary;
@@ -83,11 +60,11 @@ public class MetaUpgradeEffects
             switch (config.EffectType)
             {
                 case MetaUpgradeEffectType.IncomeMultiplier:
-                    targetDictionary = _incomeMultipliers;
+                    targetDictionary = incomeMultipliers;
                     break;
 
                 case MetaUpgradeEffectType.ProductionTimeMultiplier:
-                    targetDictionary = _timeMultipliers;
+                    targetDictionary = timeMultipliers;
                     break;
 
                 default:
@@ -107,6 +84,8 @@ public class MetaUpgradeEffects
                 targetDictionary[item] = current * multiplier;
             }
         }
+        _incomeMultipliers = incomeMultipliers;
+        _timeMultipliers = timeMultipliers;
     }
 
     public double GetIncomeMultiplier(ItemData item)

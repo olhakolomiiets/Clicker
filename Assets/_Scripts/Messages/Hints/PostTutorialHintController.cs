@@ -18,6 +18,12 @@ namespace PlanetBuilder.Messages.Hints
         private const string PlanetTutorialCompletedKey = "PlanetTutorialCompleted";
         private const string UpgradeMenuIntroShownKey = "PostTutorialHint.UpgradeMenuIntro.Shown";
         private const string ProfessorSpeakerId = "1";
+        private static readonly string[] HintSpeakerNameKeys =
+        {
+            "planet_dialog_speaker_professor",
+            "planet_dialog_speaker_creator",
+            "planet_dialog_speaker_contractor"
+        };
         private const string UpgradeMenuIntroId = "PostTutorialHint.UpgradeMenuIntro";
         private const string PassiveIncomeChestId = "PostTutorialHint.PassiveIncomeChest";
         private const string PassiveIncomeChestTextKey = "post_tutorial_hint_passive_income_chest";
@@ -126,6 +132,8 @@ namespace PlanetBuilder.Messages.Hints
         [SerializeField] private DialogManager _dialogManager;
         [SerializeField] private TutorialHighlightSystem _highlightSystem;
 
+        private readonly System.Random _speakerNameRandom = new();
+        private int _lastSpeakerNameIndex = -1;
         private readonly List<ReminderCandidate> _candidates = new();
         private readonly Dictionary<ReminderType, int> _nextTextVariants = new();
         private readonly int[] _nextEngagementVariants = new int[EngagementMessages.Length];
@@ -149,6 +157,7 @@ namespace PlanetBuilder.Messages.Hints
         private string _lastBlockReason;
         private bool _isInitialized;
         private bool _didInitialGameplaySync;
+        private bool _initialChestHintPending;
         private bool _isApplicationPaused;
         private bool _hasApplicationFocus = true;
         private bool _isSceneTransitioning;
@@ -248,6 +257,9 @@ namespace PlanetBuilder.Messages.Hints
                 _gameUI.CreationItemCount > 0)
             {
                 SyncGameplayCandidates();
+                // Read the chest after scene initialization or resume callbacks have finished.
+                PassiveIncomePop chest = GetAvailablePassiveIncomeChest();
+                _initialChestHintPending = chest != null && chest != _lastShownChest;
                 _didInitialGameplaySync = true;
             }
 
@@ -264,7 +276,10 @@ namespace PlanetBuilder.Messages.Hints
             _isApplicationPaused = pauseStatus;
 
             if (pauseStatus)
+            {
+                _didInitialGameplaySync = false;
                 SetBlockReason("application paused");
+            }
         }
 
         private void OnApplicationFocus(bool hasFocus)
@@ -272,7 +287,10 @@ namespace PlanetBuilder.Messages.Hints
             _hasApplicationFocus = hasFocus;
 
             if (!hasFocus)
+            {
+                _didInitialGameplaySync = false;
                 SetBlockReason("application unfocused");
+            }
         }
 
         private void HandleActiveSceneChanged(Scene previousScene, Scene nextScene)
@@ -407,6 +425,8 @@ namespace PlanetBuilder.Messages.Hints
                 return;
             }
 
+            AssignRandomSpeakerName(message);
+
             ReminderCandidate candidate = FindCandidate(message.Id);
 
             if (candidate == null ||
@@ -442,6 +462,7 @@ namespace PlanetBuilder.Messages.Hints
                 if (candidate.Type == ReminderType.PassiveIncomeChest)
                 {
                     _lastShownChest = candidate.Chest;
+                    _initialChestHintPending = false;
                 }
                 else if (candidate.Type == ReminderType.BuyMoreObject)
                 {
@@ -450,6 +471,31 @@ namespace PlanetBuilder.Messages.Hints
                 }
 
                 LogTransition($"{GetCandidateLabel(candidate)} shown index={candidate.Index}");
+            }
+        }
+
+        private void AssignRandomSpeakerName(MessageData message)
+        {
+            foreach (ToastView view in FindObjectsByType<ToastView>(FindObjectsSortMode.None))
+            {
+                MessageData shown = view.DisplayedMessage;
+                if (!view.isActiveAndEnabled || shown == null ||
+                    !ReferenceEquals(shown.Owner, this) || shown.Id != message.Id)
+                {
+                    continue;
+                }
+
+                if (view.HasSpeakerName)
+                    return;
+
+                int index = _speakerNameRandom.Next(HintSpeakerNameKeys.Length -
+                    (_lastSpeakerNameIndex >= 0 ? 1 : 0));
+                if (_lastSpeakerNameIndex >= 0 && index >= _lastSpeakerNameIndex)
+                    index++;
+
+                view.SetSpeakerName(HintSpeakerNameKeys[index]);
+                _lastSpeakerNameIndex = index;
+                return;
             }
         }
 
@@ -904,10 +950,14 @@ namespace PlanetBuilder.Messages.Hints
 
         private void TryShowBestCandidate()
         {
-            if (_isApplicationPaused || !_hasApplicationFocus || !IsSuitablePlanetScene())
+            if (_isApplicationPaused || !_hasApplicationFocus || !IsSuitablePlanetScene() ||
+                !_didInitialGameplaySync)
                 return;
 
             SyncPassiveIncomeChestCandidate();
+
+            if (_initialChestHintPending && GetAvailablePassiveIncomeChest() == null)
+                _initialChestHintPending = false;
 
             if (_activeCandidate != null)
                 return;
@@ -922,6 +972,10 @@ namespace PlanetBuilder.Messages.Hints
             for (int i = 0; i < _candidates.Count; i++)
             {
                 ReminderCandidate candidate = _candidates[i];
+                // A temporarily blocked entry chest must not yield to another post-tutorial hint.
+                if (_initialChestHintPending && candidate.Type != ReminderType.PassiveIncomeChest)
+                    continue;
+
                 if (!candidate.Ready || !IsCandidateStillEligible(candidate) ||
                     !TryPrepareCandidate(candidate, out MessageData message))
                 {
@@ -1394,7 +1448,8 @@ namespace PlanetBuilder.Messages.Hints
             float delay = Mathf.Max(0f, _hasShownEngagementMessage ? _messageInterval : _firstMessageDelay);
             // Only free gameplay advances this clock; scene changes keep the accumulated time.
             _engagementElapsed = Mathf.Min(delay, _engagementElapsed + Time.unscaledDeltaTime);
-            if (_engagementElapsed < delay)
+            if (_engagementElapsed < delay ||
+                (!isMetaPlanet && (!_didInitialGameplaySync || _initialChestHintPending)))
                 return;
 
             for (int offset = 0; offset < EngagementMessages.Length; offset++)

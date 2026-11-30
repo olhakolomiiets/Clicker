@@ -36,6 +36,20 @@ public class MetaVariantItemController : MonoBehaviour
     public bool isActive;
     public bool isActiveVariant;
     public List<ItemVariantSaveData> state;
+    private MetaVariantsController _saveOwner;
+    private bool CanChangeProgress => _saveOwner != null && _saveOwner.CanChangeProgress;
+
+    internal void BindSaveContext(MetaVariantsController owner)
+    {
+        _saveOwner = owner;
+    }
+
+    internal void ValidateConfiguration()
+    {
+        if (itemData == null || itemData.Variants == null ||
+            itemData.Variants.Any(v => v == null || v.Prefab == null))
+            throw new InvalidOperationException($"Invalid variants configuration: {itemId}.");
+    }
 
     [SerializeField] private int activeVariantId = -1;
     [SerializeField] private string variantsRootName = "VariantsRoot";
@@ -51,6 +65,7 @@ public class MetaVariantItemController : MonoBehaviour
 
     void Start()
     {
+        if (!CanChangeProgress) return;
         if (!EnsureVariantStateInitialized())
             return;
 
@@ -60,11 +75,13 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void ActivateAddedObject()
     {
+        if (!CanChangeProgress) return;
         if (isActive) return;
         if (!EnsureVariantStateInitialized()) return;
 
         isActive = true;
         ApplyVisualStateFromFlags();
+        _saveOwner.SaveToES3();
     }
 
     public bool EnsureVariantStateInitialized()
@@ -81,14 +98,8 @@ public class MetaVariantItemController : MonoBehaviour
         while (state.Count < itemData.Variants.Count)
             state.Add(new ItemVariantSaveData());
 
-        if (state.Count > itemData.Variants.Count)
-            state.RemoveRange(itemData.Variants.Count, state.Count - itemData.Variants.Count);
-
-        for (int i = 0; i < state.Count; i++)
-        {
-            if (state[i] == null)
-                state[i] = new ItemVariantSaveData();
-        }
+        if (state.Count > itemData.Variants.Count || state.Any(s => s == null))
+            throw new InvalidOperationException($"Incompatible variants state: {itemId}.");
 
         return true;
     }
@@ -222,6 +233,7 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void SelectVariant(int index)
     {
+        if (!CanChangeProgress) return;
         if (!IsVariantBought(index)) return;
 
         BuildInstancesIfNeeded();
@@ -245,6 +257,7 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void OnBuyVariant(int index)
     {
+        if (!CanChangeProgress) return;
         if (index < 0 || state == null || index >= state.Count) return;
 
         BuildInstancesIfNeeded();
@@ -305,6 +318,8 @@ public class MetaVariantItemController : MonoBehaviour
 
     public ItemControllerSaveData GetSaveData()
     {
+        if (!EnsureVariantStateInitialized())
+            throw new InvalidOperationException($"Variants are not initialized: {itemId}.");
         ItemControllerSaveData data = new();
         data.id = itemId;
         data.isActive = isActive;
@@ -314,25 +329,13 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void LoadFromSave(ItemControllerSaveData data)
     {
-        if (itemData == null || itemData.Variants == null)
-        {
-            Debug.LogWarning($"[LOAD /// MetaVariantItemController] '{name}' no itemData/Variants, skip.");
-            return;
-        }
+        ValidateSaveData(data);
+        isActive = data.isActive || (data.variants?.Any(v => v.isBought || v.isActive) ?? false);
+        state = new List<ItemVariantSaveData>();
+        for (int i = 0; i < itemData.Variants.Count; i++)
+            state.Add(new ItemVariantSaveData());
 
-        isActive = data.isActive;
-
-        if (state == null)
-            state = new List<ItemVariantSaveData>();
-
-        if (state.Count != itemData.Variants.Count)
-        {
-            state.Clear();
-            for (int i = 0; i < itemData.Variants.Count; i++)
-                state.Add(new ItemVariantSaveData());
-        }
-
-        for (int i = 0; i < data.variants.Count && i < state.Count; i++)
+        for (int i = 0; i < (data.variants?.Count ?? 0); i++)
         {
             state[i].isBought = data.variants[i].isBought;
             state[i].isActive = data.variants[i].isActive;
@@ -354,6 +357,17 @@ public class MetaVariantItemController : MonoBehaviour
         ApplyVisualStateFromFlags();
     }
 
+    internal void ValidateSaveData(ItemControllerSaveData data)
+    {
+        ValidateConfiguration();
+        if (data == null || data.id != itemId ||
+            (data.variants == null && data.isActive) ||
+            (data.variants?.Count ?? 0) > itemData.Variants.Count ||
+            (data.variants?.Any(v => v == null || (v.isActive && !v.isBought)) ?? false) ||
+            (data.variants?.Count(v => v.isActive) ?? 0) > 1)
+            throw new InvalidOperationException($"Invalid variants snapshot: {itemId}.");
+    }
+
     public bool IsVariantBought(int index)
     {
         return state != null && index >= 0 && index < state.Count && state[index].isBought;
@@ -366,6 +380,7 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void BuyVariant(int index)
     {
+        if (!CanChangeProgress) return;
         if (state == null || index < 0 || index >= state.Count) return;
 
         state[index].isBought = true;
@@ -373,12 +388,13 @@ public class MetaVariantItemController : MonoBehaviour
 
     public void SetActiveVariant(int index)
     {
-        if (state == null || index < 0 || index >= state.Count) return;
+        if (!CanChangeProgress || !IsVariantBought(index)) return;
 
         for (int i = 0; i < state.Count; i++)
             state[i].isActive = (i == index);
 
         isActiveVariant = true;
+        _saveOwner.SaveVariantSelection();
         OnSelectVariantItem?.Invoke();
     }
 

@@ -27,7 +27,7 @@ namespace PlanetBuilder.Messages.Tutorial
     public class PlanetTutorialController : MonoBehaviour
     {
         // ---- Persistence keys (separate from Meta Planet Tutorial) ----
-        private const string CompletedKey = "PlanetTutorialCompleted";
+        private const string CompletedKey = SaveSystem.PlanetTutorialCompletedKey;
         private const string CurrentStageKey = "PlanetTutorialCurrentStage";
         private const string CurrentStepIdKey = "PlanetTutorialCurrentStepId";
         private const string FirstVisitShownKey = "PlanetTutorialFirstVisitShown";
@@ -237,7 +237,8 @@ namespace PlanetBuilder.Messages.Tutorial
             {
                 ResolveReferences();
 
-                if (HasRequiredReferences() && _gameRules.IsPrepared && HasLocalEventSystem())
+                if (HasRequiredReferences() && _gameRules.IsPrepared &&
+                    _gameManager.IsPlanetDataRestored && HasLocalEventSystem())
                     break;
 
                 waited += Time.unscaledDeltaTime;
@@ -253,7 +254,7 @@ namespace PlanetBuilder.Messages.Tutorial
                 yield break;
             }
 
-            if (!_gameRules.IsPrepared)
+            if (!_gameRules.IsPrepared || !_gameManager.IsPlanetDataRestored)
             {
                 Debug.LogWarning("[PlanetTutorialTrace] run skipped: GameRules not prepared after wait", this);
                 yield break;
@@ -292,7 +293,7 @@ namespace PlanetBuilder.Messages.Tutorial
                 return;
             }
 
-            if (!HasRequiredReferences() || !_gameRules.IsPrepared)
+            if (!HasRequiredReferences() || !_gameRules.IsPrepared || !_gameManager.IsPlanetDataRestored)
             {
                 Debug.LogWarning("[PlanetTutorialTrace] run skipped: required references are missing or not prepared", this);
                 return;
@@ -466,6 +467,12 @@ namespace PlanetBuilder.Messages.Tutorial
         {
             EnsureShopOpenOnCreationTab();
             _smallTreeFirstEarnShown = PlayerPrefs.GetInt(CoinsEarnedFromSmallTreeKey, 0) == 1;
+
+            if (HasSecondSmallTree())
+            {
+                AdvanceToStage(PlanetTutorialStage.BuySmallTree);
+                return;
+            }
 
             double cost = GetSmallTreeUpgradeCost();
 

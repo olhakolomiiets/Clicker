@@ -1,13 +1,26 @@
 using UnityEngine;
 using PlanetBuilder.Loading;
+using PlanetBuilder.Messages.Tutorial;
 
 public class LastSceneLoader : MonoBehaviour
 {
     private void Start()
     {
-        int savedSceneId = PlayerPrefs.GetInt("SavedScene", 0);
+        try
+        {
+            SaveSystem.RecoverGeneralProgressBeforeStartup();
+        }
+        catch (System.Exception exception)
+        {
+            Debug.LogException(exception, this);
+            return;
+        }
 
-        string sceneName = GetSceneName(savedSceneId);
+        int savedSceneId = PlayerPrefs.GetInt("SavedScene", 0);
+        int startupSceneId = SaveSystem.HasCompletedMetaPlanetTransition
+            ? MetaPlanetTutorialController.GetStartupSceneId(savedSceneId)
+            : 0;
+        string sceneName = GetSceneName(startupSceneId);
 
         if (string.IsNullOrEmpty(sceneName) ||
             !Application.CanStreamedLevelBeLoaded(sceneName))

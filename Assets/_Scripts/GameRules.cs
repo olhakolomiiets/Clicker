@@ -183,10 +183,15 @@ public class GameRules : MonoBehaviour
 
     public void LoadPlanet(string gameDataSave)
     {
+        LoadPlanet(gameDataSave, null);
+    }
+
+    internal void LoadPlanet(string gameDataSave, System.Action beforeApplyAdaptedData)
+    {
         if (string.IsNullOrEmpty(gameDataSave))
             return;
 
-        _currentGameData.SetData(gameDataSave);
+        _currentGameData.SetData(gameDataSave, beforeApplyAdaptedData);
         UpdateBoosterMultiplier();
 
         for (int i = 0; i < _currentGameData.ItemDataList.Count; i++)
@@ -375,6 +380,9 @@ public class GameRules : MonoBehaviour
 
     public void HandleUpgrade(int index)
     {
+        if (_currentGameData.ItemCount[index] >= _currentGameData.ItemDataList[index].MaxCountIncrement)
+            return;
+
         _currentGameData.Money -= _currentGameData.ItemDataList[index].ItemUpgradePrice(_currentGameData.ItemCount[index]);
         _currentGameData.ItemCount[index] += 1;
 
@@ -385,6 +393,9 @@ public class GameRules : MonoBehaviour
 
     public void HandleDiamondsUpgrade(int index)
     {
+        if (_currentGameData.UpgradeItemCount[index] >= _currentGameData.UpgradeItemDataList[index].MaxCountIncrement)
+            return;
+
         _currentGeneralData.Diamonds -= _currentGameData.UpgradeItemDataList[index].ItemCost;
         _currentGameData.UpgradeItemCount[index] += 1;
 

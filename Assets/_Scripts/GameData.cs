@@ -32,9 +32,21 @@ public class GameData
 
     public void SetData(string dataString)
     {
+        SetData(dataString, null);
+    }
+
+    internal void SetData(string dataString, Action beforeApplyAdaptedData)
+    {
         if (String.IsNullOrEmpty(dataString))
             return;
-        GameDataSave data = JsonUtility.FromJson<GameDataSave>(dataString);
+        GameDataSave source = JsonUtility.FromJson<GameDataSave>(dataString);
+        PlanetSaveCompatibility.Status status = PlanetSaveCompatibility.Adapt(
+            source, ItemDataList, UpgradeItemDataList, out GameDataSave data, out string error);
+        if (status == PlanetSaveCompatibility.Status.Invalid)
+            throw new InvalidOperationException(error);
+        if (status == PlanetSaveCompatibility.Status.Adapted)
+            beforeApplyAdaptedData?.Invoke();
+
         Money = data.Money;
         MoneyPerSec = data.MoneyPerSec;
         ItemCount = data.ItemCount;

@@ -24,7 +24,7 @@ namespace PlanetBuilder.Messages.Tutorial
         private const string TutorialProgressKey = "MetaPlanetTutorialCurrentStepId";
         private const string TutorialActionsCompletedKey = "MetaPlanetTutorialActionsCompleted";
         private const string UpgradeObjectCompletedKey = TutorialActionsCompletedKey + ".MetaPlanet.UpgradeObject";
-        private const string StartingDiamondsGrantedKey = "MetaPlanetTutorialStartingDiamondsGranted";
+        private const string StartingDiamondsGrantedKey = SaveSystem.StartingDiamondsGrantedKey;
         private const string TutorialVideoWatchedKey = "MetaPlanetTutorialVideoWatched";
 
         private const int StageFirstVisit = 0;
@@ -161,6 +161,20 @@ namespace PlanetBuilder.Messages.Tutorial
         private GameObject _step5BoxProxyTarget;
 
         public static bool ShouldStartTutorial() => GetResumeStage().HasValue;
+
+        internal static int GetStartupSceneId(int savedSceneId)
+        {
+            int? stage = GetResumeStage();
+            if (!stage.HasValue)
+                return savedSceneId;
+            if (stage is StageExplainGoal or StageOpenFirstPlanet)
+                return 1;
+            // Resume the ordinary tutorial during the existing first-planet interlude.
+            if (stage == StageOpenUpgradeTab && savedSceneId == 1 &&
+                PlanetTutorialController.ShouldStartTutorial())
+                return 1;
+            return 0;
+        }
 
         private static int? GetResumeStage()
         {
@@ -1152,17 +1166,25 @@ namespace PlanetBuilder.Messages.Tutorial
                 canSkip,
                 MarkVideoWatched,
                 OpenFirstPlanet);
+            // Keep the completed confirmation available if saving or loading is rejected.
+            _videoView.SetConfirmationHandler(() =>
+            {
+                OpenFirstPlanet();
+                return false;
+            });
+            var lines = new[]
+            {
+                Line(T("meta_tutorial_step9_dialog_1"), CharacterMood.Thinking, _robotSpeakerId),
+                Line(T("meta_tutorial_step9_dialog_2") + "\n\n" + T("meta_tutorial_step9_dialog_3"), CharacterMood.Happy),
+                Line(T("meta_tutorial_step9_dialog_4") + "\n\n" + T("meta_tutorial_step9_dialog_5"), CharacterMood.Thinking, _robotSpeakerId),
+                Line(T("meta_tutorial_step9_dialog_6") + "\n\n" + T("meta_tutorial_step9_dialog_7"), CharacterMood.Excited),
+                Line(T("meta_tutorial_step9_dialog_8"), CharacterMood.Angry, _robotSpeakerId),
+                Line(T("meta_tutorial_step9_dialog_9"), CharacterMood.Confused)
+            };
+
             ShowNonBlockingDialog(
                 "MetaPlanetTutorial.FirstOrder",
-                new[]
-                {
-                    Line(T("meta_tutorial_step9_dialog_1"), CharacterMood.Thinking, _robotSpeakerId),
-                    Line(T("meta_tutorial_step9_dialog_2") + "\n\n" + T("meta_tutorial_step9_dialog_3"), CharacterMood.Happy),
-                    Line(T("meta_tutorial_step9_dialog_4") + "\n\n" + T("meta_tutorial_step9_dialog_5"), CharacterMood.Thinking, _robotSpeakerId),
-                    Line(T("meta_tutorial_step9_dialog_6") + "\n\n" + T("meta_tutorial_step9_dialog_7"), CharacterMood.Excited),
-                    Line(T("meta_tutorial_step9_dialog_8"), CharacterMood.Angry, _robotSpeakerId),
-                    Line(T("meta_tutorial_step9_dialog_9"), CharacterMood.Confused)
-                },
+                lines,
                 _videoView.SetDialogCompleted,
                 _videoView.DialogView);
         }
@@ -2942,21 +2964,10 @@ namespace PlanetBuilder.Messages.Tutorial
             return _metaUIController != null ? _metaUIController.UpgradeTabButtonGameObject : null;
         }
 
-        private void GrantStartingDiamonds()
+        private bool GrantStartingDiamonds()
         {
-            if (PlayerPrefs.GetInt(StartingDiamondsGrantedKey, 0) == 1)
-                return;
-
-            if (_startingDiamonds > 0d && _metaGameRules != null && _metaGameRules.IsPrepared)
-            {
-                _metaGameRules.GetPurchasedProduct(_startingDiamonds);
-
-                if (_gameManager != null)
-                    _gameManager.SaveGeneralGameData();
-            }
-
-            PlayerPrefs.SetInt(StartingDiamondsGrantedKey, 1);
-            PlayerPrefs.Save();
+            return _gameManager != null &&
+                   _gameManager.TryGrantMetaTutorialStartingDiamonds(_startingDiamonds);
         }
 
         private void GrantStartingDiamondsWithBalanceAnimation(Action completed)
@@ -2965,7 +2976,8 @@ namespace PlanetBuilder.Messages.Tutorial
                 ? _metaGameRules.CurrentDiamonds
                 : 0d;
 
-            GrantStartingDiamonds();
+            if (!GrantStartingDiamonds())
+                return;
 
             double newValue = _metaGameRules != null && _metaGameRules.IsPrepared
                 ? _metaGameRules.CurrentDiamonds
@@ -3021,17 +3033,6 @@ namespace PlanetBuilder.Messages.Tutorial
 
         private void OpenFirstPlanet()
         {
-            StopDialogRetry();
-
-            if (_dialogManager != null && ReferenceEquals(_dialogManager.ActiveDialog?.Owner, this))
-                _dialogManager.CancelDialog();
-
-            SetConversationViewsTopPlacement(false, null, "first planet departure");
-            HideBlocker();
-
-            if (_tutorialManager != null)
-                _tutorialManager.CancelTutorial();
-
             if (string.IsNullOrEmpty(_firstPlanetSceneName) ||
                 !Application.CanStreamedLevelBeLoaded(_firstPlanetSceneName))
             {
@@ -3041,20 +3042,60 @@ namespace PlanetBuilder.Messages.Tutorial
                 return;
             }
 
-            // Persist the request before either scene loading path can activate PlanetLevel1.
-            PlayerPrefs.SetInt(TutorialStageKey, StageOpenFirstPlanet);
-            PlayerPrefs.Save();
+            GameManager context = null;
+            PlanetLoadingScreen loadingScreen = PlanetLoadingScreen.Instance;
+            if (loadingScreen == null && !GameManager.TryPrepareSceneChange(out context))
+            {
+                HandleFirstPlanetTransitionFailure();
+                return;
+            }
+            try
+            {
+                StopDialogRetry();
+                if (_dialogManager != null && ReferenceEquals(_dialogManager.ActiveDialog?.Owner, this))
+                    _dialogManager.CancelDialog();
+                SetConversationViewsTopPlacement(false, null, "first planet departure");
+                HideBlocker();
+                if (_tutorialManager != null)
+                    _tutorialManager.CancelTutorial();
 
-            if (PlanetLoadingScreen.Instance != null)
-            {
-                PlanetLoadingScreen.Instance.LoadBuiltInScene(
-                    _firstPlanetSceneName,
-                    waitForFirstCycle: false);
+                // Persist the same departure stage before either loading path can activate PlanetLevel1.
+                PlayerPrefs.SetInt(TutorialStageKey, StageOpenFirstPlanet);
+                PlayerPrefs.Save();
+                if (loadingScreen != null)
+                    loadingScreen.LoadBuiltInScene(_firstPlanetSceneName,
+                        waitForFirstCycle: false, onFailure: HandleFirstPlanetTransitionFailure);
+                else
+                    SceneManager.LoadScene(_firstPlanetSceneName);
             }
-            else
+            catch (Exception exception)
             {
-                SceneManager.LoadScene(_firstPlanetSceneName);
+                if (context != null)
+                    context.ResumeAfterCancelledSceneChange();
+                Debug.LogException(exception, this);
+                HandleFirstPlanetTransitionFailure();
             }
+        }
+
+        private void HandleFirstPlanetTransitionFailure()
+        {
+            if ((_videoView != null && _videoView.gameObject.activeSelf) ||
+                _deferredStageAdvanceCoroutine != null || _gameManager == null ||
+                (_gameManager.IsPlanetDataRestored && !_gameManager.HasPendingMetaPlacement))
+                return;
+            // Missing-video/resumed-stage paths have no confirmation button to press again.
+            _deferredStageAdvanceCoroutine = StartCoroutine(RetryFirstPlanetAfterRestoration());
+        }
+
+        private IEnumerator RetryFirstPlanetAfterRestoration()
+        {
+            yield return null;
+            while (_gameManager != null &&
+                (!_gameManager.IsPlanetDataRestored || _gameManager.HasPendingMetaPlacement))
+                yield return null;
+            _deferredStageAdvanceCoroutine = null;
+            if (_gameManager != null)
+                OpenFirstPlanet();
         }
 
         private void ShowBlocker()
@@ -3436,6 +3477,7 @@ namespace PlanetBuilder.Messages.Tutorial
                    _interactionOverlay != null &&
                    _metaGameRules != null &&
                    _gameManager != null &&
+                   _gameManager.IsPlanetDataRestored &&
                    _metaGameRules.IsPrepared;
         }
 

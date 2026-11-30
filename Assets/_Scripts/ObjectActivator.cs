@@ -17,36 +17,43 @@ public class ObjectActivator : MonoBehaviour
 
     public void ActivateNextObject()
     {
-        // Ensure that the index is within the bounds of the list
-        if (currentIndex < objectsToActivate.Count)
+        if (objectsToActivate == null || objectPlaceRotator == null || currentIndex < 0 || currentIndex >= objectsToActivate.Count)
         {
-            objectPlaceRotator.AddToNeedToShowList(objectsToActivate[currentIndex]);
-
-            // Increment the index for the next call
-            currentIndex++;
-        }
-        else
-        {
-            // If the end of the list is reached, reset the index to restart the sequence
-            currentIndex = 0;
+            return;
         }
 
-        Debug.Log("!!!!!!!!!!!!-------------!!!!!!!!!! ObjectActivator /// ActivateNextObject");
+        PlanetObject planetObject = objectsToActivate[currentIndex];
+
+        if (planetObject != null)
+            objectPlaceRotator.AddToNeedToShowList(planetObject);
+
+        currentIndex++;
     }
 
     public void ActivatePurchasedObject(int itemCount)
     {
-        for (int i = 0; i < itemCount; i++)
+        if (objectsToActivate == null)
         {
-            Animator animator = objectsToActivate[i].gameObject.GetComponent<Animator>();
-            if (animator != null)
-            {
-                animator.enabled = false;
-            }
-            objectsToActivate[i].gameObject.SetActive(true);
+            currentIndex = 0;
+            return;
         }
 
-        currentIndex = itemCount;
+        int visibleCount = Mathf.Clamp(itemCount, 0, objectsToActivate.Count);
+
+        for (int i = 0; i < visibleCount; i++)
+        {
+            PlanetObject planetObject = objectsToActivate[i];
+            if (planetObject == null)
+                continue;
+
+            Animator animator = planetObject.GetComponent<Animator>();
+            if (animator != null)
+                animator.enabled = false;
+
+            planetObject.gameObject.SetActive(true);
+        }
+
+        currentIndex = visibleCount;
     }
 
     public void PlanetObjectsToggle()

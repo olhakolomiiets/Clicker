@@ -220,7 +220,18 @@ public class LevelController : MonoBehaviour
 
         if (IsSceneUnlocked(sceneIndex, generalData))
         {
-            SceneManager.LoadScene(sceneName);
+            if (!GameManager.TryPrepareSceneChange(out GameManager context))
+                return;
+            try
+            {
+                SceneManager.LoadScene(sceneName);
+            }
+            catch (Exception exception)
+            {
+                context?.ResumeAfterCancelledSceneChange();
+                Debug.LogException(exception, this);
+                return;
+            }
 
             Debug.Log(
                 "LevelController /// LoadSceene /// Scene: " +

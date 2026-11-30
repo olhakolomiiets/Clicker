@@ -2,8 +2,6 @@ using System;
 using PlanetBuilder.Messages;
 using PlanetBuilder.Messages.Dialogs;
 using PlanetBuilder.Messages.UI;
-using Lean.Localization;
-using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -15,17 +13,11 @@ namespace PlanetBuilder.Messages.Tutorial
     {
         [SerializeField] private VideoPlayer _videoPlayer;
         [SerializeField] private Button _skipButton;
-        [SerializeField] private TMP_Text _skipButtonText;
-        [SerializeField] private string _continueTextKey = "meta_tutorial_video_continue";
-        [SerializeField] private string _skipTextKey = "meta_tutorial_video_skip";
         [SerializeField] private VideoDialogView _videoDialogView;
-
-        private const string StartWorkTextKey = "meta_tutorial_step11_contract_button";
 
         private VideoClip _inspectorVideoClip;
         private bool _hasInspectorVideoClip;
         private string _dialogId;
-        private string _finalButtonTextKey;
         private MessageManager _modalMessageManager;
         private Action _onVideoCompleted;
         private Action _onCompleted;
@@ -37,7 +29,7 @@ namespace PlanetBuilder.Messages.Tutorial
 
         internal VideoDialogView DialogView => _videoDialogView;
         internal bool IsConfigured => enabled && _videoPlayer != null && _videoPlayer.enabled &&
-            _skipButton != null && _skipButtonText != null &&
+            _skipButton != null &&
             _videoDialogView != null && _videoDialogView.enabled;
 
         internal void SetConfirmationHandler(Func<bool> tryConfirm)
@@ -83,46 +75,42 @@ namespace PlanetBuilder.Messages.Tutorial
             _tryConfirm = null;
             _loopUntilConfirmed = false;
             _dialogId = null;
-            _finalButtonTextKey = null;
         }
 
         public void Show(bool canSkip, Action onVideoCompleted, Action onCompleted)
         {
             CacheInspectorVideoClip();
-            Show(_inspectorVideoClip, "MetaPlanetTutorial.FirstOrder", StartWorkTextKey,
+            Show(_inspectorVideoClip, "MetaPlanetTutorial.FirstOrder",
                 canSkip, onVideoCompleted, onCompleted);
         }
 
         public void Show(
             VideoClip videoClip,
             string dialogId,
-            string finalButtonTextKey,
             bool canSkip,
             Action onVideoCompleted,
             Action onCompleted)
         {
-            Show(videoClip, dialogId, finalButtonTextKey, canSkip,
+            Show(videoClip, dialogId, canSkip,
                 onVideoCompleted, onCompleted, loopUntilConfirmed: false);
         }
 
         public void Show(
             VideoClip videoClip,
             string dialogId,
-            string finalButtonTextKey,
             bool canSkip,
             Action onVideoCompleted,
             Action onCompleted,
             bool loopUntilConfirmed)
         {
-            if (string.IsNullOrEmpty(dialogId) || string.IsNullOrEmpty(finalButtonTextKey))
+            if (string.IsNullOrEmpty(dialogId))
             {
-                Debug.LogWarning("Video view requires a dialog ID and a final button localization key.", this);
+                Debug.LogWarning("Video view requires a dialog ID.", this);
                 return;
             }
 
             CacheInspectorVideoClip();
             _dialogId = dialogId;
-            _finalButtonTextKey = finalButtonTextKey;
             _canSkip = canSkip;
             _loopUntilConfirmed = loopUntilConfirmed;
             _tryConfirm = null;
@@ -229,14 +217,6 @@ namespace PlanetBuilder.Messages.Tutorial
             bool buttonVisible = (!_videoCompleted && _canSkip) ||
                                  (_videoCompleted && _dialogCompleted);
             _skipButton.gameObject.SetActive(buttonVisible);
-
-            if (_skipButtonText != null)
-                _skipButtonText.text = T(_videoCompleted ? _finalButtonTextKey : _skipTextKey);
-        }
-
-        private static string T(string key)
-        {
-            return LeanLocalization.GetTranslationText(key, key);
         }
 
         private void Complete()

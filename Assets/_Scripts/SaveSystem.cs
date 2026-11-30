@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 /// <summary>
@@ -11,7 +15,47 @@ public class SaveSystem : MonoBehaviour
     [SerializeField]
     private string _saveKeyName;
     public string PlanetSaveKey => _saveKeyName;
-    private string _saveGameKeyName = "SaveGeneralData";
+    public string LastPlanetRawJson { get; private set; }
+    public string LastGeneralRawJson { get; private set; }
+    public string LastLoadError { get; private set; }
+    private const string _saveGameKeyName = "SaveGeneralData";
+
+    private GameManager _gameContext;
+    private readonly Dictionary<string, SaveSource> _confirmedSources = new(StringComparer.Ordinal);
+
+    // A receipt belongs to one read/application, not to whichever read happened most recently.
+    public sealed class SaveSource
+    {
+        internal readonly SaveSystem Owner;
+        internal readonly string Key;
+        internal readonly string RawJson;
+        internal readonly Action<JObject> Validator;
+
+        internal SaveSource(SaveSystem owner, string key, string rawJson,
+            Action<JObject> validator)
+        {
+            Owner = owner;
+            Key = key;
+            RawJson = rawJson;
+            Validator = validator;
+        }
+    }
+
+    private readonly struct SaveWrite
+    {
+        internal readonly SaveSource Source;
+        internal readonly string Json;
+
+        internal SaveWrite(SaveSource source, string json)
+        {
+            Source = source;
+            Json = json;
+        }
+    }
+
+    // SaveSystem instances are scene-local; pending originals must survive scene changes.
+    private static readonly Dictionary<string, string> s_pendingBackupOriginals =
+        new(StringComparer.Ordinal);
 
     private const string PassiveIncomeTransactionKey =
     "PendingPassiveIncomeTransaction_v1";
@@ -21,6 +65,13 @@ public class SaveSystem : MonoBehaviour
 
     private const string IapTransactionKey = "PendingIapTransaction_v1";
     private const string ProcessedIapTransactionsKey = "ProcessedIapTransactions_v1";
+    private const string GeneralProgressTransactionKey = "PendingGeneralProgressTransaction";
+    internal const string MetaPlanetTransitionCompletedKey = "MetaPlanetTransitionCompleted";
+    internal const string PlanetTutorialCompletedKey = "PlanetTutorialCompleted";
+    internal const string LegacyTutorialCompletedKey = "TutorialCompleted";
+    internal const string StartingDiamondsGrantedKey = "MetaPlanetTutorialStartingDiamondsGranted";
+    internal static bool HasCompletedMetaPlanetTransition =>
+        PlayerPrefs.GetInt(MetaPlanetTransitionCompletedKey, 0) == 1;
     internal const string CoinsBoosterPurchasedKey = "CoinsBoosterPurchased";
     internal static bool HasPurchasedCoinsBooster => PlayerPrefs.GetInt(CoinsBoosterPurchasedKey, 0) == 1;
     internal const string NoAdsProductId = "com.planetclicker.noads";
@@ -29,13 +80,24 @@ public class SaveSystem : MonoBehaviour
         ? s_AdsRemovedBeforeIapSaveFailure
         : PlayerPrefs.GetInt(AdsRemovedKey, 0) == 1;
 
-    private static bool s_passiveIncomeSaveFailed;
-    internal static bool IsPassiveIncomeRecoveryRequired => s_passiveIncomeSaveFailed;
+    private static bool s_nonIapSaveFailed;
+    internal static bool IsPassiveIncomeRecoveryRequired => s_nonIapSaveFailed;
+    internal static bool IsStorageRecoveryRequired => s_nonIapSaveFailed || s_IapSaveFailed;
+    internal static bool HasPendingTransactions => PlayerPrefs.HasKey(PassiveIncomeTransactionKey) ||
+        PlayerPrefs.HasKey(CurrencyExchangeTransactionKey) || PlayerPrefs.HasKey(IapTransactionKey) ||
+        PlayerPrefs.HasKey(GeneralProgressTransactionKey);
+    internal static bool IsRecoveryRequired => IsStorageRecoveryRequired || HasPendingTransactions;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetPassiveIncomeSaveState()
+    private static void ResetNonIapSaveState()
     {
-        s_passiveIncomeSaveFailed = false;
+        s_nonIapSaveFailed = false;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetPendingBackupState()
+    {
+        s_pendingBackupOriginals.Clear();
     }
 
     private static bool s_IapSaveFailed;
@@ -58,6 +120,15 @@ public class SaveSystem : MonoBehaviour
         public string PlanetKey;
         public string PlanetJson;
         public string GeneralJson;
+    }
+
+    [Serializable]
+    private sealed class GeneralProgressTransaction
+    {
+        public string GeneralJson;
+        public bool CompleteTransition;
+        public bool CompletePlanetTutorial;
+        public bool GrantStartingDiamonds;
     }
 
     [Serializable]
@@ -100,7 +171,7 @@ public class SaveSystem : MonoBehaviour
     /// <summary>Checks a completed IAP transaction. Throws if recovery is required or the registry is invalid.</summary>
     public bool IsIapTransactionProcessed(string store, string transactionId, string productId)
     {
-        ThrowIfIapRecoveryRequired();
+        ThrowIfAnyRecoveryRequired();
         ValidateIapIdentity(store, transactionId, productId);
         return FindProcessedIapTransaction(LoadProcessedIapTransactions(), store, transactionId, productId);
     }
@@ -116,7 +187,9 @@ public class SaveSystem : MonoBehaviour
         bool starterPackPurchased = false,
         bool specialOfferPurchased = false,
         bool adsRemoved = false,
-        bool coinsBoosterPurchased = false)
+        bool coinsBoosterPurchased = false,
+        SaveSource planetSource = null,
+        SaveSource generalSource = null)
     {
         ThrowIfIapSaveBlocked();
         ValidateIapIdentity(store, transactionId, productId);
@@ -145,7 +218,12 @@ public class SaveSystem : MonoBehaviour
         };
 
         ValidateIapTransaction(transaction);
-        ApplyIapTransaction(transaction, registry, JsonUtility.ToJson(transaction));
+        var writes = new List<SaveWrite>();
+        if (planetSnapshot != null)
+            writes.Add(MakeWrite(planetKey, new List<string> { planetSnapshot }, planetSource));
+        if (generalSnapshot != null)
+            writes.Add(MakeWrite(_saveGameKeyName, new List<string> { generalSnapshot }, generalSource, true));
+        ApplyIapTransaction(transaction, registry, JsonUtility.ToJson(transaction), writes.ToArray());
         return true;
     }
 
@@ -180,25 +258,24 @@ public class SaveSystem : MonoBehaviour
             AdsRemoved = true
         };
 
-        ApplyIapTransaction(transaction, LoadProcessedIapTransactions(), JsonUtility.ToJson(transaction));
+        ApplyIapTransaction(transaction, LoadProcessedIapTransactions(), JsonUtility.ToJson(transaction), Array.Empty<SaveWrite>());
         return true;
     }
 
     private static void ThrowIfIapSaveBlocked()
     {
-        ThrowIfIapRecoveryRequired();
-        if (PlayerPrefs.HasKey(PassiveIncomeTransactionKey) ||
-            PlayerPrefs.HasKey(CurrencyExchangeTransactionKey))
-        {
-            throw new InvalidOperationException("Pending economy transaction recovery is required.");
-        }
+        ThrowIfAnyRecoveryRequired();
     }
 
     private void ApplyIapTransaction(
         IapTransaction transaction,
         ProcessedIapTransactions registry,
-        string newJournalJson = null)
+        string newJournalJson = null,
+        SaveWrite[] newWrites = null)
     {
+        if (newJournalJson != null)
+            PrepareWrites(newWrites ?? throw new InvalidOperationException("Prepared writes are missing."));
+
         if (!FindProcessedIapTransaction(registry, transaction.Store, transaction.TransactionId, transaction.ProductId))
         {
             registry.Transactions.Add(new ProcessedIapTransaction
@@ -242,12 +319,23 @@ public class SaveSystem : MonoBehaviour
 
             PlayerPrefs.DeleteKey(IapTransactionKey);
             PlayerPrefs.Save();
+
+            if (newJournalJson != null)
+                CompleteWrites(newWrites);
+            else
+            {
+                if (!string.IsNullOrEmpty(transaction.PlanetJson))
+                    s_pendingBackupOriginals.Remove(transaction.PlanetKey);
+                if (!string.IsNullOrEmpty(transaction.GeneralJson))
+                    s_pendingBackupOriginals.Remove(_saveGameKeyName);
+            }
         }
         catch
         {
             // A failed save can leave the in-memory keys ahead of disk.
             s_AdsRemovedBeforeIapSaveFailure = adsRemovedBeforeSave;
             s_IapSaveFailed = true;
+            InvalidateGameContext();
             throw;
         }
     }
@@ -356,243 +444,772 @@ public class SaveSystem : MonoBehaviour
         return balance >= 0d && !double.IsInfinity(balance);
     }
 
-    private static void ThrowIfIapRecoveryRequired()
+    private static void ThrowIfAnyRecoveryRequired()
     {
-        if (s_passiveIncomeSaveFailed)
-            throw new InvalidOperationException("Passive income recovery requires a fresh application process.");
-
-        if (IsIapRecoveryRequired)
-            throw new InvalidOperationException("Pending IAP transaction recovery is required.");
+        if (IsStorageRecoveryRequired)
+            throw new InvalidOperationException("Storage recovery requires a fresh application process.");
+        if (HasPendingTransactions)
+            throw new InvalidOperationException("Pending economy transaction recovery is required.");
     }
 
-    public void SavePassiveIncomeReward(List<string> planetData, List<string> generalData)
+    public void SavePassiveIncomeReward(List<string> planetData, List<string> generalData,
+        SaveSource planetSource, SaveSource generalSource)
     {
-        ThrowIfIapRecoveryRequired();
-        RecoverPendingTransactions();
-
-        if (string.IsNullOrEmpty(_saveKeyName))
-            throw new InvalidOperationException(
-                "Planet save key is missing.");
-
+        SaveWrite[] writes = {
+            MakeWrite(_saveKeyName, planetData, planetSource),
+            MakeWrite(_saveGameKeyName, generalData, generalSource, true)
+        };
+        PrepareWrites(writes);
         var transaction = new PassiveIncomeTransaction
         {
             PlanetKey = _saveKeyName,
-            PlanetJson = JsonUtility.ToJson(new SavedData
-            {
-                savedData = planetData
-            }),
-            GeneralJson = JsonUtility.ToJson(new SavedGeneralData
-            {
-                savedGeneralData = generalData
-            })
+            PlanetJson = writes[0].Json,
+            GeneralJson = writes[1].Json
         };
-
+        string journalJson = JsonUtility.ToJson(transaction);
         try
         {
-            PlayerPrefs.SetString(
-                PassiveIncomeTransactionKey,
-                JsonUtility.ToJson(transaction)
-            );
-
+            PlayerPrefs.SetString(PassiveIncomeTransactionKey, journalJson);
             PlayerPrefs.Save();
         }
         catch
         {
-            // Do not retry PlayerPrefs writes after an uncertain storage failure.
-            s_passiveIncomeSaveFailed = true;
+            MarkStorageWriteFailed();
             throw;
         }
-
-        RecoverPassiveIncomeTransaction();
+        RecoverPassiveIncomeTransaction(writes);
     }
 
-    private void RecoverPassiveIncomeTransaction()
+    private void RecoverPassiveIncomeTransaction(SaveWrite[] newWrites = null)
     {
         if (!PlayerPrefs.HasKey(PassiveIncomeTransactionKey))
             return;
-
-        var transaction =
-            JsonUtility.FromJson<PassiveIncomeTransaction>(
-                PlayerPrefs.GetString(PassiveIncomeTransactionKey)
-            );
-
-        if (transaction == null ||
-            string.IsNullOrEmpty(transaction.PlanetKey) ||
-            string.IsNullOrEmpty(transaction.PlanetJson) ||
-            string.IsNullOrEmpty(transaction.GeneralJson) ||
-            string.IsNullOrEmpty(_saveGameKeyName))
-        {
-            throw new InvalidOperationException(
-                "Passive income transaction is invalid.");
-        }
-
+        var transaction = JsonUtility.FromJson<PassiveIncomeTransaction>(
+            PlayerPrefs.GetString(PassiveIncomeTransactionKey));
+        if (transaction == null)
+            throw new InvalidOperationException("Passive income transaction is invalid.");
+        ValidateTransactionSnapshots(transaction.PlanetKey, transaction.PlanetJson, transaction.GeneralJson);
         try
         {
-            PlayerPrefs.SetString(
-                transaction.PlanetKey,
-                transaction.PlanetJson
-            );
-
-            PlayerPrefs.SetString(
-                _saveGameKeyName,
-                transaction.GeneralJson
-            );
-
+            PlayerPrefs.SetString(transaction.PlanetKey, transaction.PlanetJson);
+            PlayerPrefs.SetString(_saveGameKeyName, transaction.GeneralJson);
             PlayerPrefs.Save();
-
             PlayerPrefs.DeleteKey(PassiveIncomeTransactionKey);
             PlayerPrefs.Save();
+
+            if (newWrites != null)
+                CompleteWrites(newWrites);
+            else
+            {
+                s_pendingBackupOriginals.Remove(transaction.PlanetKey);
+                s_pendingBackupOriginals.Remove(_saveGameKeyName);
+            }
         }
         catch
         {
-            s_passiveIncomeSaveFailed = true;
+            MarkStorageWriteFailed();
             throw;
         }
     }
 
     public void RecoverPendingTransactions()
     {
-        if (s_passiveIncomeSaveFailed)
-            throw new InvalidOperationException("Passive income recovery requires a fresh application process.");
-
-        if (s_IapSaveFailed)
-            throw new InvalidOperationException("IAP transaction recovery requires a fresh application process.");
-
-        bool hasPassive =
-            PlayerPrefs.HasKey(PassiveIncomeTransactionKey);
-
-        bool hasExchange =
-            PlayerPrefs.HasKey(CurrencyExchangeTransactionKey);
-
+        if (IsStorageRecoveryRequired)
+            throw new InvalidOperationException("Storage recovery requires a fresh application process.");
+        bool hasPassive = PlayerPrefs.HasKey(PassiveIncomeTransactionKey);
+        bool hasExchange = PlayerPrefs.HasKey(CurrencyExchangeTransactionKey);
         bool hasIap = PlayerPrefs.HasKey(IapTransactionKey);
-        int pendingCount = (hasPassive ? 1 : 0) + (hasExchange ? 1 : 0) + (hasIap ? 1 : 0);
+        bool hasGeneralProgress = PlayerPrefs.HasKey(GeneralProgressTransactionKey);
+        int pendingCount = (hasPassive ? 1 : 0) + (hasExchange ? 1 : 0) + (hasIap ? 1 : 0) +
+            (hasGeneralProgress ? 1 : 0);
+        if (pendingCount == 0)
+            return;
+
+        InvalidateGameContext();
         if (pendingCount > 1)
-        {
-            throw new InvalidOperationException(
-                "Multiple pending economy transactions found.");
-        }
+            throw new InvalidOperationException("Multiple pending economy transactions found.");
 
         RecoverPassiveIncomeTransaction();
         RecoverCurrencyExchangeTransaction();
         RecoverIapTransaction();
+        RecoverGeneralProgressTransaction();
     }
 
-    public void SaveCurrencyExchange(string planetKey, List<string> planetData, List<string> generalData)
+    // LoadingScene has no GameManager; replay its routing flags before choosing a scene.
+    internal static void RecoverGeneralProgressBeforeStartup()
     {
-        ThrowIfIapRecoveryRequired();
-        RecoverPendingTransactions();
+        if (IsStorageRecoveryRequired)
+            throw new InvalidOperationException("Storage recovery requires a fresh application process.");
+        if (!PlayerPrefs.HasKey(GeneralProgressTransactionKey))
+            return;
+        if (PlayerPrefs.HasKey(PassiveIncomeTransactionKey) ||
+            PlayerPrefs.HasKey(CurrencyExchangeTransactionKey) || PlayerPrefs.HasKey(IapTransactionKey))
+            throw new InvalidOperationException("Multiple pending economy transactions found.");
+        RecoverGeneralProgressTransaction();
+    }
 
-        if (string.IsNullOrWhiteSpace(planetKey) || planetKey == _saveGameKeyName || planetKey == PassiveIncomeTransactionKey || planetKey == CurrencyExchangeTransactionKey ||
-            planetKey == IapTransactionKey || planetKey == ProcessedIapTransactionsKey)
-            throw new ArgumentException("Invalid planet save key.", nameof(planetKey));
+    internal void SaveGeneralProgress(List<string> generalData, SaveSource source,
+        bool completeTransition, bool completePlanetTutorial = false, bool grantStartingDiamonds = false)
+    {
+        if (completeTransition == grantStartingDiamonds || (completePlanetTutorial && !completeTransition))
+            throw new ArgumentException("Invalid general progress operation.");
+        if ((completeTransition && HasCompletedMetaPlanetTransition) ||
+            (grantStartingDiamonds && (!HasCompletedMetaPlanetTransition ||
+                PlayerPrefs.GetInt(StartingDiamondsGrantedKey, 0) == 1)))
+            throw new InvalidOperationException("General progress changed. Restore it again before writing.");
 
+        SaveWrite write = MakeWrite(_saveGameKeyName, generalData, source, true);
+        PrepareWrites(write);
+        var transaction = new GeneralProgressTransaction
+        {
+            GeneralJson = write.Json,
+            CompleteTransition = completeTransition,
+            CompletePlanetTutorial = completePlanetTutorial,
+            GrantStartingDiamonds = grantStartingDiamonds
+        };
+        ValidateGeneralProgressTransaction(transaction);
+        string journalJson = JsonUtility.ToJson(transaction);
+        try
+        {
+            PlayerPrefs.SetString(GeneralProgressTransactionKey, journalJson);
+            PlayerPrefs.Save();
+            RecoverGeneralProgressTransaction();
+            CompleteWrites(new[] { write });
+        }
+        catch
+        {
+            MarkStorageWriteFailed();
+            throw;
+        }
+    }
+
+    private static void RecoverGeneralProgressTransaction()
+    {
+        if (!PlayerPrefs.HasKey(GeneralProgressTransactionKey))
+            return;
+        var transaction = JsonUtility.FromJson<GeneralProgressTransaction>(
+            PlayerPrefs.GetString(GeneralProgressTransactionKey));
+        ValidateGeneralProgressTransaction(transaction);
+        try
+        {
+            PlayerPrefs.SetString(_saveGameKeyName, transaction.GeneralJson);
+            if (transaction.CompletePlanetTutorial)
+                PlayerPrefs.SetInt(PlanetTutorialCompletedKey, 1);
+            if (transaction.GrantStartingDiamonds)
+                PlayerPrefs.SetInt(StartingDiamondsGrantedKey, 1);
+            if (transaction.CompleteTransition)
+                PlayerPrefs.SetInt(MetaPlanetTransitionCompletedKey, 1);
+            PlayerPrefs.Save();
+            PlayerPrefs.DeleteKey(GeneralProgressTransactionKey);
+            PlayerPrefs.Save();
+            s_pendingBackupOriginals.Remove(_saveGameKeyName);
+        }
+        catch
+        {
+            s_nonIapSaveFailed = true;
+            throw;
+        }
+    }
+
+    private static void ValidateGeneralProgressTransaction(GeneralProgressTransaction transaction)
+    {
+        if (transaction == null || transaction.CompleteTransition == transaction.GrantStartingDiamonds ||
+            (transaction.CompletePlanetTutorial && !transaction.CompleteTransition))
+            throw new InvalidOperationException("General progress transaction is invalid.");
+        List<string> snapshots = ParseSavedData(transaction.GeneralJson, "savedGeneralData", ValidateGeneralSnapshot);
+        JToken activePlanet = JObject.Parse(snapshots[0])["ActivePlanet"];
+        if (activePlanet == null || activePlanet.Type != JTokenType.Integer || activePlanet.Value<int>() < 2 ||
+            (transaction.CompleteTransition && activePlanet.Value<int>() > 4))
+            throw new InvalidOperationException("General progress ActivePlanet is invalid.");
+    }
+
+    public void SaveCurrencyExchange(string planetKey, List<string> planetData, List<string> generalData,
+        SaveSource planetSource, SaveSource generalSource)
+    {
+        ValidateTransactionPlanetKey(planetKey);
         if (!PlayerPrefs.HasKey(planetKey))
             throw new InvalidOperationException("Selected planet save does not exist.");
-
-        if (planetData == null || planetData.Count == 0 || string.IsNullOrWhiteSpace(planetData[0]))
-            throw new ArgumentException("Planet snapshot is invalid.", nameof(planetData));
-
-        if (generalData == null || generalData.Count == 0 || string.IsNullOrWhiteSpace(generalData[0]))
-            throw new ArgumentException("General snapshot is invalid.", nameof(generalData));
-
-
+        SaveWrite[] writes = {
+            MakeWrite(planetKey, planetData, planetSource),
+            MakeWrite(_saveGameKeyName, generalData, generalSource, true)
+        };
+        PrepareWrites(writes);
         var transaction = new CurrencyExchangeTransaction
         {
             PlanetKey = planetKey,
-
-            PlanetJson = JsonUtility.ToJson(new SavedData
-            {
-                savedData = planetData
-            }),
-
-            GeneralJson = JsonUtility.ToJson(new SavedGeneralData
-            {
-                savedGeneralData = generalData
-            })
+            PlanetJson = writes[0].Json,
+            GeneralJson = writes[1].Json
         };
-
-        // First persist the complete prepared transaction.
-        PlayerPrefs.SetString(CurrencyExchangeTransactionKey, JsonUtility.ToJson(transaction));
-        PlayerPrefs.Save();
-
-        // Apply the snapshots and remove the journal.
-        RecoverCurrencyExchangeTransaction();
+        string journalJson = JsonUtility.ToJson(transaction);
+        try
+        {
+            PlayerPrefs.SetString(CurrencyExchangeTransactionKey, journalJson);
+            PlayerPrefs.Save();
+        }
+        catch
+        {
+            MarkStorageWriteFailed();
+            throw;
+        }
+        RecoverCurrencyExchangeTransaction(writes);
     }
 
-    private void RecoverCurrencyExchangeTransaction()
+    private void RecoverCurrencyExchangeTransaction(SaveWrite[] newWrites = null)
     {
         if (!PlayerPrefs.HasKey(CurrencyExchangeTransactionKey))
             return;
-
-        var transaction = JsonUtility.FromJson<CurrencyExchangeTransaction>(PlayerPrefs.GetString(CurrencyExchangeTransactionKey));
-
-        if (transaction == null || string.IsNullOrWhiteSpace(transaction.PlanetKey) || transaction.PlanetKey == _saveGameKeyName || string.IsNullOrWhiteSpace(transaction.PlanetJson) || string.IsNullOrWhiteSpace(transaction.GeneralJson))
+        var transaction = JsonUtility.FromJson<CurrencyExchangeTransaction>(
+            PlayerPrefs.GetString(CurrencyExchangeTransactionKey));
+        if (transaction == null)
             throw new InvalidOperationException("Currency exchange transaction is invalid.");
+        ValidateTransactionSnapshots(transaction.PlanetKey, transaction.PlanetJson, transaction.GeneralJson);
+        try
+        {
+            // Apply absolute snapshots, never increment balances.
+            PlayerPrefs.SetString(transaction.PlanetKey, transaction.PlanetJson);
+            PlayerPrefs.SetString(_saveGameKeyName, transaction.GeneralJson);
+            PlayerPrefs.Save();
+            PlayerPrefs.DeleteKey(CurrencyExchangeTransactionKey);
+            PlayerPrefs.Save();
 
-        // Apply absolute snapshots, never increment balances.
-        PlayerPrefs.SetString(transaction.PlanetKey, transaction.PlanetJson);
-
-        PlayerPrefs.SetString(_saveGameKeyName, transaction.GeneralJson);
-
-        PlayerPrefs.Save();
-
-        // Delete only after all three snapshots are saved.
-        PlayerPrefs.DeleteKey(CurrencyExchangeTransactionKey);
-        PlayerPrefs.Save();
+            if (newWrites != null)
+                CompleteWrites(newWrites);
+            else
+            {
+                s_pendingBackupOriginals.Remove(transaction.PlanetKey);
+                s_pendingBackupOriginals.Remove(_saveGameKeyName);
+            }
+        }
+        catch
+        {
+            MarkStorageWriteFailed();
+            throw;
+        }
     }
 
 
-    public void SaveThePlanet(List<string> dataToSave)
+    public void SaveThePlanet(List<string> dataToSave, SaveSource source)
     {
-        ThrowIfIapRecoveryRequired();
-        RecoverPendingTransactions();
-        SavedData data = new SavedData
-        {
-            savedData = dataToSave,
-        };
-        PlayerPrefs.SetString(_saveKeyName, JsonUtility.ToJson(data));
-        //Debug.Log("Planet Saved " + _saveKeyName);
+        WriteOrdinary(MakeWrite(_saveKeyName, dataToSave, source));
     }
 
     public List<string> LoadPlanet()
     {
-        RecoverPendingTransactions();
-        if (PlayerPrefs.HasKey(_saveKeyName) == false)
-            return new();
-        SavedData data = JsonUtility.FromJson<SavedData>(PlayerPrefs.GetString(_saveKeyName));
-
-        //Debug.Log("!!!!!!!!!!!!-------------!!!!!!!!!! SaveSystem /// LoadPlanet /// SaveKeyName  " + _saveKeyName);
-        //Debug.Log("!!!!!!!!!!!!-------------!!!!!!!!!! SaveSystem /// LoadPlanet /// Data " + data.savedData);
-        return data.savedData;
+        return LoadPlanet(true);
     }
 
-    public void SaveTheGame(List<string> dataToSave)
+    public List<string> LoadPlanet(bool validateSnapshot)
     {
-        ThrowIfIapRecoveryRequired();
-        RecoverPendingTransactions();
-        SavedGeneralData data = new SavedGeneralData
-        {
-            savedGeneralData = dataToSave,
-        };
-        PlayerPrefs.SetString(_saveGameKeyName, JsonUtility.ToJson(data));
-        //Debug.Log("Game Saved " + _saveGameKeyName);
+        List<string> result = ReadSavedData(
+            _saveKeyName,
+            "savedData",
+            validateSnapshot ? ValidatePlanetSnapshot : null,
+            out string rawJson);
+
+        LastPlanetRawJson = rawJson;
+        return result;
+    }
+
+    public void SaveTheGame(List<string> dataToSave, SaveSource source)
+    {
+        WriteOrdinary(MakeWrite(_saveGameKeyName, dataToSave, source, true));
     }
 
     public List<string> LoadGame()
     {
-        RecoverPendingTransactions();
-        if (PlayerPrefs.HasKey(_saveGameKeyName) == false)
-            return new();
-        SavedGeneralData data = JsonUtility.FromJson<SavedGeneralData>(PlayerPrefs.GetString(_saveGameKeyName));
+        List<string> result = ReadSavedData(
+            _saveGameKeyName,
+            "savedGeneralData",
+            ValidateGeneralSnapshot,
+            out string rawJson);
 
-        //Debug.Log("!!!!!!!!!!!!-------------!!!!!!!!!! SaveSystem /// LoadGame /// SaveGameKeyName " + _saveGameKeyName);
-        //Debug.Log("!!!!!!!!!!!!-------------!!!!!!!!!! SaveSystem /// LoadGame /// GeneralData " + data.savedGeneralData);
-        return data.savedGeneralData;
+        LastGeneralRawJson = rawJson;
+        return result;
+    }
+
+    private List<string> ReadSavedData(
+        string saveKey,
+        string listField,
+        Action<JObject> validateSnapshot,
+        out string rawJson)
+    {
+        rawJson = null;
+        LastLoadError = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(saveKey))
+                throw new InvalidOperationException("Save key is missing.");
+            _confirmedSources.Remove(saveKey);
+            RecoverPendingTransactions();
+            if (!PlayerPrefs.HasKey(saveKey))
+                return new List<string>();
+            rawJson = PlayerPrefs.GetString(saveKey);
+            return ParseSavedData(rawJson, listField, validateSnapshot);
+        }
+        catch (Exception exception)
+        {
+            LastLoadError = $"Cannot load '{saveKey}': {exception.Message}";
+            Debug.LogError(LastLoadError, this);
+            return null;
+        }
+    }
+
+    private static List<string> ParseSavedData(string rawJson, string listField,
+        Action<JObject> validateSnapshot)
+    {
+        JObject envelope = JObject.Parse(rawJson);
+        JArray snapshots = envelope[listField] as JArray;
+        if (snapshots == null || snapshots.Count != 1 || snapshots[0].Type != JTokenType.String)
+            throw new FormatException("Invalid save envelope.");
+        string snapshot = snapshots[0].Value<string>();
+        if (validateSnapshot != null)
+            validateSnapshot(JObject.Parse(snapshot));
+        return new List<string> { snapshot };
+    }
+
+    private void ValidateTransactionPlanetKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key == _saveGameKeyName ||
+            key == PassiveIncomeTransactionKey || key == CurrencyExchangeTransactionKey ||
+            key == IapTransactionKey || key == ProcessedIapTransactionsKey || key == GeneralProgressTransactionKey)
+            throw new InvalidOperationException("Transaction planet save key is invalid.");
+    }
+
+    private void ValidateTransactionSnapshots(string key, string planetJson, string generalJson)
+    {
+        ValidateTransactionPlanetKey(key);
+        ParseSavedData(planetJson, "savedData", ValidatePlanetSnapshot);
+        ParseSavedData(generalJson, "savedGeneralData", ValidateGeneralSnapshot);
+    }
+
+    private static void ValidatePlanetSnapshot(JObject snapshot)
+    {
+        RequireSavedNumber(snapshot, "Money");
+
+        JArray counts = RequireSavedArray(
+            snapshot, "ItemCount", JTokenType.Integer);
+
+        JArray managers = RequireSavedArray(
+            snapshot, "Managers", JTokenType.Boolean);
+
+        JArray bonuses = RequireSavedArray(
+            snapshot, "ItemBonusMultiplayer", JTokenType.Integer, 1);
+
+        JArray helpers = RequireSavedArray(
+            snapshot, "ItemMaxCountHelper", JTokenType.Integer);
+
+        RequireSavedArray(
+            snapshot, "UpgradeItemCount", JTokenType.Integer);
+
+        if (counts.Count == 0 ||
+            managers.Count != counts.Count ||
+            bonuses.Count != counts.Count ||
+            helpers.Count != counts.Count)
+        {
+            throw new FormatException(
+                "Creation lists are empty or have different lengths.");
+        }
+    }
+
+    private static void ValidateGeneralSnapshot(JObject snapshot)
+    {
+        RequireSavedNumber(snapshot, "Diamonds");
+        RequireSavedNumber(snapshot, "TotalScore");
+    }
+
+    private static void RequireSavedNumber(
+        JObject snapshot,
+        string fieldName)
+    {
+        JToken value = snapshot[fieldName];
+
+        if (value == null ||
+            (value.Type != JTokenType.Integer &&
+             value.Type != JTokenType.Float) ||
+            !IsValidIapBalance(value.Value<double>()))
+        {
+            throw new FormatException(
+                $"Invalid or missing '{fieldName}'.");
+        }
+    }
+
+    private static JArray RequireSavedArray(
+        JObject snapshot,
+        string fieldName,
+        JTokenType elementType,
+        int minimum = 0)
+    {
+        JArray values = snapshot[fieldName] as JArray;
+
+        if (values == null)
+            throw new FormatException(
+                $"Missing array '{fieldName}'.");
+
+        foreach (JToken value in values)
+        {
+            if (value.Type != elementType ||
+                (elementType == JTokenType.Integer &&
+                 value.Value<int>() < minimum))
+            {
+                throw new FormatException(
+                    $"Invalid element in '{fieldName}'.");
+            }
+        }
+
+        return values;
+    }
+
+    internal void BindGameContext(GameManager context)
+    {
+        _gameContext = context;
+        _confirmedSources.Clear();
+    }
+
+    internal void InvalidateGameContext()
+    {
+        _confirmedSources.Clear();
+        if (_gameContext != null)
+            _gameContext.InvalidateSaveData();
+    }
+
+    internal void ConfirmRestoredContext(string planetRawJson, string generalRawJson, bool validatePlanet)
+    {
+        ConfirmSource(_saveKeyName, planetRawJson,
+            validatePlanet ? ValidatePlanetSnapshot : null);
+        ConfirmSource(_saveGameKeyName, generalRawJson, ValidateGeneralSnapshot);
+    }
+
+    internal SaveSource GetPlanetSource() => GetLiveSource(_saveKeyName);
+    internal SaveSource GetGeneralSource() => GetLiveSource(_saveGameKeyName);
+
+    private SaveSource GetLiveSource(string key)
+    {
+        if (!_confirmedSources.TryGetValue(key, out SaveSource source))
+            throw new InvalidOperationException($"Live data for '{key}' has not been restored.");
+        return source;
+    }
+
+    private SaveSource ConfirmSource(string key, string rawJson, Action<JObject> validator)
+    {
+        VerifyCurrentSource(key, rawJson);
+        var source = new SaveSource(this, key, rawJson, validator);
+        _confirmedSources[key] = source;
+        return source;
+    }
+
+    private static void VerifyCurrentSource(string key, string rawJson)
+    {
+        if (rawJson == null)
+        {
+            if (!PlayerPrefs.HasKey(key))
+                return;
+        }
+        else if (PlayerPrefs.HasKey(key) &&
+            string.Equals(PlayerPrefs.GetString(key), rawJson, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Save '{key}' changed. Restore it again before writing.");
+    }
+
+    private static bool TryReadPlanetSnapshot(string saveKey, out GameDataSave save,
+        out string rawJson, out PlanetSaveCompatibility.Status status, out string error)
+    {
+        save = default;
+        rawJson = null;
+        status = PlanetSaveCompatibility.Status.Invalid;
+        error = null;
+        try
+        {
+            ThrowIfAnyRecoveryRequired();
+            if (string.IsNullOrWhiteSpace(saveKey))
+                throw new ArgumentException("Save key is missing.");
+            if (!PlayerPrefs.HasKey(saveKey))
+            {
+                status = PlanetSaveCompatibility.Status.Missing;
+                error = $"Planet save was not found: {saveKey}.";
+                return false;
+            }
+
+            rawJson = PlayerPrefs.GetString(saveKey);
+            List<string> data = ParseSavedData(rawJson, "savedData", ValidatePlanetSnapshot);
+            save = JsonUtility.FromJson<GameDataSave>(data[0]);
+            status = PlanetSaveCompatibility.Status.Valid;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    internal PlanetSaveCompatibility.Status ReadCompatiblePlanetSnapshot(OfflinePlanetEntry entry,
+        out GameDataSave save, out string rawJson, out string error)
+    {
+        save = default;
+        rawJson = null;
+        error = null;
+        try
+        {
+            if (entry == null)
+                throw new InvalidOperationException("Planet configuration is missing.");
+            if (!TryReadPlanetSnapshot(entry.SaveKey, out GameDataSave original,
+                    out rawJson, out PlanetSaveCompatibility.Status status, out error))
+            {
+                return status;
+            }
+
+            status = PlanetSaveCompatibility.Adapt(original, entry.Items, entry.UpgradeItems,
+                out save, out error);
+            if (status == PlanetSaveCompatibility.Status.Adapted)
+                RegisterPendingBackup(entry.SaveKey, rawJson);
+            return status;
+        }
+        catch (Exception exception)
+        {
+            save = default;
+            error = exception.Message;
+            return PlanetSaveCompatibility.Status.Invalid;
+        }
+    }
+
+    internal bool TryReadClosedPlanet(OfflinePlanetEntry entry, out GameDataSave save,
+        out SaveSource source, out string rawJson, out string error)
+    {
+        save = default;
+        source = null;
+        rawJson = null;
+        error = null;
+        string saveKey = entry?.SaveKey;
+        if (saveKey == _saveKeyName || saveKey == _saveGameKeyName)
+        {
+            error = "Use the restored live context for this save key.";
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(saveKey))
+            _confirmedSources.Remove(saveKey);
+        PlanetSaveCompatibility.Status status = ReadCompatiblePlanetSnapshot(
+            entry, out save, out rawJson, out error);
+        if (status != PlanetSaveCompatibility.Status.Valid &&
+            status != PlanetSaveCompatibility.Status.Adapted)
+            return false;
+        try
+        {
+            source = ConfirmSource(saveKey, rawJson, ValidatePlanetSnapshot);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            save = default;
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    private SaveWrite MakeWrite(string key, List<string> data, SaveSource source, bool general = false)
+    {
+        if (source == null || source.Owner != this || source.Key != key)
+            throw new InvalidOperationException($"A matching source receipt is required for '{key}'.");
+        if (data == null || data.Count != 1 || data[0] == null)
+            throw new ArgumentException("Invalid save snapshot.");
+        if (source.Validator != null)
+            source.Validator(JObject.Parse(data[0]));
+
+        string json = general
+            ? JsonUtility.ToJson(new SavedGeneralData { savedGeneralData = data })
+            : JsonUtility.ToJson(new SavedData { savedData = data });
+        return new SaveWrite(source, json);
+    }
+
+    private void PrepareWrites(params SaveWrite[] writes)
+    {
+        ThrowIfAnyRecoveryRequired();
+        if (_gameContext == null || !_gameContext.IsPlanetDataRestored)
+            throw new InvalidOperationException("Game data has not been restored.");
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SaveWrite write in writes)
+        {
+            SaveSource source = write.Source;
+            if (source == null || source.Owner != this || !keys.Add(source.Key) ||
+                !_confirmedSources.TryGetValue(source.Key, out SaveSource confirmed) ||
+                !ReferenceEquals(source, confirmed))
+            {
+                throw new InvalidOperationException("The prepared snapshot has an expired source receipt.");
+            }
+            VerifyCurrentSource(source.Key, source.RawJson);
+        }
+
+        foreach (SaveWrite write in writes)
+            EnsureBackupBeforeWrite(write.Source.Key);
+    }
+
+    private void CompleteWrites(SaveWrite[] writes)
+    {
+        foreach (SaveWrite write in writes)
+        {
+            SaveSource source = write.Source;
+            ConfirmSource(source.Key, write.Json, source.Validator);
+            s_pendingBackupOriginals.Remove(source.Key);
+        }
+    }
+
+    private void WriteOrdinary(params SaveWrite[] writes)
+    {
+        PrepareWrites(writes);
+        try
+        {
+            foreach (SaveWrite write in writes)
+                PlayerPrefs.SetString(write.Source.Key, write.Json);
+            CompleteWrites(writes);
+        }
+        catch
+        {
+            MarkStorageWriteFailed();
+            throw;
+        }
+    }
+
+    internal void SaveContext(List<string> planetData, List<string> generalData,
+        SaveSource planetSource, SaveSource generalSource)
+    {
+        WriteOrdinary(MakeWrite(_saveKeyName, planetData, planetSource),
+            MakeWrite(_saveGameKeyName, generalData, generalSource, true));
+    }
+
+    internal void Flush()
+    {
+        ThrowIfAnyRecoveryRequired();
+        try
+        {
+            PlayerPrefs.Save();
+        }
+        catch
+        {
+            MarkStorageWriteFailed();
+            throw;
+        }
+    }
+
+    private void MarkStorageWriteFailed()
+    {
+        s_nonIapSaveFailed = true;
+        InvalidateGameContext();
+    }
+
+    internal void RegisterPendingBackup(string saveKey, string originalRawJson)
+    {
+        ValidateBackupSaveKey(saveKey);
+
+        if (string.IsNullOrWhiteSpace(originalRawJson))
+            throw new ArgumentException("Original save JSON is missing.", nameof(originalRawJson));
+
+        // Only an explicitly registered, current source may replace a stale request.
+        VerifyBackupSource(saveKey, originalRawJson);
+        s_pendingBackupOriginals[saveKey] = originalRawJson;
+    }
+
+    private void EnsureBackupBeforeWrite(string saveKey)
+    {
+        if (!s_pendingBackupOriginals.TryGetValue(saveKey, out string originalRawJson))
+            return;
+
+        VerifyBackupSource(saveKey, originalRawJson);
+        CreateOrVerifyOriginalBackup(saveKey, originalRawJson);
+
+        // Keep the request until the primary write succeeds.
+    }
+
+    private static void VerifyBackupSource(string saveKey, string originalRawJson)
+    {
+        if (!PlayerPrefs.HasKey(saveKey) ||
+            !string.Equals(PlayerPrefs.GetString(saveKey), originalRawJson, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Save '{saveKey}' changed. Read and adapt it again before writing.");
+        }
+    }
+
+    private static void ValidateBackupSaveKey(string saveKey)
+    {
+        if (string.IsNullOrWhiteSpace(saveKey) ||
+            saveKey == "." || saveKey == ".." ||
+            saveKey.IndexOf('/') >= 0 || saveKey.IndexOf('\\') >= 0 ||
+            saveKey.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException("Invalid backup save key.", nameof(saveKey));
+        }
+    }
+
+    private static void CreateOrVerifyOriginalBackup(string saveKey, string originalRawJson)
+    {
+        string persistentPath = Application.persistentDataPath;
+        if (string.IsNullOrEmpty(persistentPath))
+            throw new InvalidOperationException("Persistent save directory is unavailable.");
+
+        byte[] originalBytes = new UTF8Encoding(false, true).GetBytes(originalRawJson);
+        string hash;
+        using (SHA256 sha = SHA256.Create())
+        {
+            hash = BitConverter.ToString(sha.ComputeHash(originalBytes))
+                .Replace("-", string.Empty).ToLowerInvariant();
+        }
+
+        string directory = Path.Combine(persistentPath, "SaveBackups", saveKey);
+        Directory.CreateDirectory(directory);
+
+        string backupPath = Path.Combine(directory, hash + ".json");
+        if (File.Exists(backupPath))
+        {
+            VerifyOriginalBackupContents(backupPath, originalBytes);
+            return;
+        }
+
+        string temporaryPath = backupPath + ".tmp";
+        try
+        {
+            using (FileStream stream = new FileStream(
+                temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(originalBytes, 0, originalBytes.Length);
+                stream.Flush(true);
+            }
+
+            File.Move(temporaryPath, backupPath);
+            VerifyOriginalBackupContents(backupPath, originalBytes);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temporaryPath);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning(
+                    $"Could not remove temporary save backup '{temporaryPath}': {exception.Message}");
+            }
+        }
+    }
+
+    private static void VerifyOriginalBackupContents(string backupPath, byte[] originalBytes)
+    {
+        byte[] backupBytes = File.ReadAllBytes(backupPath);
+        if (backupBytes.Length != originalBytes.Length)
+            throw new IOException($"Save backup contents do not match the original: {backupPath}");
+
+        for (int i = 0; i < originalBytes.Length; i++)
+        {
+            if (backupBytes[i] != originalBytes[i])
+                throw new IOException($"Save backup contents do not match the original: {backupPath}");
+        }
     }
 
     public void ResetData()
     {
-        ThrowIfIapRecoveryRequired();
+        ThrowIfAnyRecoveryRequired();
         RecoverPendingTransactions();
         PlayerPrefs.DeleteKey(_saveKeyName);
     }

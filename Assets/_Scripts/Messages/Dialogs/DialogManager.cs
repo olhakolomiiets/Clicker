@@ -237,7 +237,9 @@ namespace PlanetBuilder.Messages.Dialogs
             {
                 Id = GetCurrentMessageId(),
                 Text = line.Text,
-                SpeakerId = line.SpeakerId,
+                SpeakerId = _activeDialog.VideoView != null
+                    ? _activeDialog.VideoView.ResolveSpeakerId(_currentLineIndex, line.SpeakerId)
+                    : line.SpeakerId,
                 CharacterMood = line.CharacterMood,
                 Usage = _activeDialog.Usage,
                 Type = MessageType.Dialog,

@@ -17,6 +17,13 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
     private MetaUpgradeEffects _exchangeEffects;
     private bool _isInitialized;
     private bool _isLevelControllerSubscribed;
+    private GameManager _gameManager;
+    internal Action PrepareSaveRestoration(GameManager gameManager)
+    {
+        _gameManager = gameManager;
+        return _metaPlanetManager.PrepareSaveRestoration(gameManager);
+    }
+    internal void SaveMetaProgress() => _metaPlanetManager.SaveMetaProgress();
     public bool IsCurrencyExchangeReady =>
     _isInitialized &&
     _currencyExchange != null &&
@@ -38,10 +45,13 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
 
     public void Initialize(GeneralGameData generalGameData)
     {
-        if (_isInitialized)
-            return;
-
         _generalGameData = generalGameData;
+        if (_isInitialized)
+        {
+            _metaPlanetManager.PrepareData(_generalGameData);
+            _metaGameRules.PrepareData(_generalGameData);
+            return;
+        }
 
         ConnectSystems();
 
@@ -91,7 +101,7 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
     {
         var availablePlanets = new List<int>();
 
-        if (!IsCurrencyExchangeReady)
+        if (!IsCurrencyExchangeReady || _gameManager == null || !_gameManager.IsPlanetDataRestored)
             return availablePlanets;
 
 
@@ -106,8 +116,18 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
             return availablePlanets;
         }
 
+        try
+        {
+            _exchangeEffects.Rebuild(_exchangeCatalog.MetaUpgradeConfigs);
+        }
+        catch (Exception exception)
+        {
+            _gameManager.InvalidateSaveData();
+            CloseCurrencyExchange();
+            Debug.LogException(exception, this);
+            return availablePlanets;
+        }
         _currencyExchange.OpenExchange();
-        _exchangeEffects.Rebuild(_exchangeCatalog.MetaUpgradeConfigs);
         bool hasPurchasedCoinsBooster = SaveSystem.HasPurchasedCoinsBooster;
 
 
@@ -169,6 +189,18 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
         out GameDataSave save,
         out string error)
     {
+        return TryReadExchangePlanet(planetId, out entry, out save, out _, out error, false);
+    }
+
+    private bool TryReadExchangePlanet(
+        int planetId,
+        out OfflinePlanetEntry entry,
+        out GameDataSave save,
+        out SaveSystem.SaveSource source,
+        out string error,
+        bool confirmSource = true)
+    {
+        source = null;
         entry = null;
         save = default;
         error = null;
@@ -188,7 +220,11 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
             return false;
         }
 
-        if (!OfflinePlanetSaveReader.TryRead(entry.SaveKey, out save, out error))
+        bool read = confirmSource
+            ? OfflinePlanetSaveReader.TryRead(_exchangeSaveSystem, entry,
+                out save, out source, out _, out error)
+            : OfflinePlanetSaveReader.TryRead(_exchangeSaveSystem, entry, out save, out error);
+        if (!read)
             return false;
 
         if (!IsFinite(save.Money) || save.Money < 0d)
@@ -251,7 +287,8 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
             return false;
         }
 
-        if (!TryReadExchangePlanet(planetId, out OfflinePlanetEntry entry, out GameDataSave planetSave, out error))
+        if (!TryReadExchangePlanet(planetId, out OfflinePlanetEntry entry, out GameDataSave planetSave,
+                out SaveSystem.SaveSource planetSource, out error))
         {
             return false;
         }
@@ -274,6 +311,17 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
 
         planetSave.Money = updatedMoney;
 
+        SaveSystem.SaveSource generalSource;
+        try
+        {
+            generalSource = _exchangeSaveSystem.GetGeneralSource();
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+
         GeneralGameDataSave generalSave =
             JsonUtility.FromJson<GeneralGameDataSave>(
                 _generalGameData.GetSaveData());
@@ -284,42 +332,23 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
 
         try
         {
-            _exchangeSaveSystem.SaveCurrencyExchange(entry.SaveKey, new List<string> { planetJson }, new List<string> { generalJson });
+            _exchangeSaveSystem.SaveCurrencyExchange(entry.SaveKey, new List<string> { planetJson },
+                new List<string> { generalJson }, planetSource, generalSource);
         }
         catch (Exception exception)
         {
             Debug.LogException(exception, this);
 
-            try
-            {
-                _exchangeSaveSystem.RecoverPendingTransactions();
-
-                List<string> saved = _exchangeSaveSystem.LoadGame();
-
-                bool generalSaved = saved != null && saved.Count > 0 && saved[0] == generalJson;
-
-                bool planetSaved = OfflinePlanetSaveReader.TryRead(entry.SaveKey, out GameDataSave savedPlanet, out _) &&
-                    savedPlanet.Money == updatedMoney;
-
-                if (generalSaved && planetSaved)
-                {
-                    _generalGameData.Diamonds = updatedDiamonds;
-                    return true;
-                }
-
-                if (generalSaved != planetSaved)
-                {
-                    throw new InvalidOperationException("Currency exchange save is inconsistent.");
-                }
-
-                error = "Currency exchange was not saved.";
-                return false;
-            }
-            catch (Exception recoveryException)
-            {
-                Debug.LogException(recoveryException, this);
-                throw;
-            }
+            // A rejected preflight has no journal. An uncertain storage write requires
+            // a fresh process; replay is performed during data restoration, not here.
+            if (SaveSystem.IsRecoveryRequired)
+                _exchangeSaveSystem.InvalidateGameContext();
+            error = SaveSystem.IsStorageRecoveryRequired
+                ? "Storage recovery requires restarting the application."
+                : SaveSystem.HasPendingTransactions
+                    ? "Pending transaction recovery is required."
+                    : exception.Message;
+            return false;
         }
 
         _generalGameData.Diamonds = updatedDiamonds;

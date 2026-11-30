@@ -255,6 +255,11 @@ namespace PlanetBuilder.Loading
 
         public void LoadBuiltInScene(string sceneName, bool waitForFirstCycle)
         {
+            LoadBuiltInScene(sceneName, waitForFirstCycle, null);
+        }
+
+        internal void LoadBuiltInScene(string sceneName, bool waitForFirstCycle, Action onFailure)
+        {
             if (sceneTransitionRunning)
             {
                 Debug.LogWarning("[PlanetLoadingScreen] A scene transition is already in progress.", this);
@@ -263,23 +268,47 @@ namespace PlanetBuilder.Loading
             if (string.IsNullOrWhiteSpace(sceneName))
             {
                 Debug.LogError("[PlanetLoadingScreen] Scene name is empty.", this);
+                onFailure?.Invoke();
                 return;
             }
-            StartCoroutine(LoadBuiltInSceneRoutine(sceneName, waitForFirstCycle));
+            StartCoroutine(LoadBuiltInSceneRoutine(sceneName, waitForFirstCycle, onFailure));
         }
 
-        private IEnumerator LoadBuiltInSceneRoutine(string sceneName, bool waitForFirstCycle)
+        private void CancelSceneTransition(GameManager context, Action onFailure = null)
+        {
+            CancelAndHide();
+            sceneTransitionRunning = false;
+            if (context != null)
+                context.ResumeAfterCancelledSceneChange();
+            onFailure?.Invoke();
+        }
+
+        private IEnumerator LoadBuiltInSceneRoutine(string sceneName, bool waitForFirstCycle, Action onFailure)
         {
             sceneTransitionRunning = true;
             Show();
             if (!showing)
             {
-                sceneTransitionRunning = false;
+                CancelSceneTransition(null, onFailure);
                 yield break;
             }
 
             // Render the loading overlay at least once before scene activation work.
             yield return null;
+
+            if (!GameManager.TryGetSceneContext(out GameManager context))
+            {
+                CancelSceneTransition(null, onFailure);
+                yield break;
+            }
+            // Let queued placements commit their active state before freezing Meta progress.
+            while (context != null && context.HasPendingMetaPlacement)
+                yield return null;
+            if (context != null && !context.TryPrepareSceneChange())
+            {
+                CancelSceneTransition(context, onFailure);
+                yield break;
+            }
 
             AsyncOperation loadOperation = null;
             try
@@ -294,8 +323,7 @@ namespace PlanetBuilder.Loading
             if (loadOperation == null)
             {
                 Debug.LogError($"[PlanetLoadingScreen] Cannot load scene '{sceneName}'. Check Build Profiles / Scene List.", this);
-                CancelAndHide();
-                sceneTransitionRunning = false;
+                CancelSceneTransition(context, onFailure);
                 yield break;
             }
 

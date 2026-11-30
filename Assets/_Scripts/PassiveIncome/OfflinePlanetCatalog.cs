@@ -21,4 +21,5 @@ public class OfflinePlanetEntry
     public string SaveKey;
     public int SceneBuildIndex;
     public List<ItemData> Items = new();
+    public List<UpgradeItemData> UpgradeItems = new();
 }

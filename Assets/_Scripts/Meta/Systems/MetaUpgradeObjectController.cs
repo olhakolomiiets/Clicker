@@ -74,14 +74,7 @@ public class MetaUpgradeObjectController : MonoBehaviour
     {
         if (!string.IsNullOrEmpty(_translationText))
         {
-            string key = _translationText switch
-            {
-                "Aquarium" => "meta_upgrade_aquarium",
-                "UpgradeHouse_2" => "meta_upgrade_drone_tree",
-                "UpgradeHouse_3" => "meta_upgrade_ships",
-                _ => _translationText
-            };
-            _itemTitle.text = LeanLocalization.GetTranslationText(key, _translationText);
+            _itemTitle.text = LeanLocalization.GetTranslationText(_translationText, _translationText);
         }
 
         SetBuyPrice(_currentBuyPrice);

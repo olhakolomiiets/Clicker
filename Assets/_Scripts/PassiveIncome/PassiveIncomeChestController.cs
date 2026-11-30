@@ -13,6 +13,8 @@ public class PassiveIncomeChestController : MonoBehaviour
 
     private GeneralGameData _generalData;
     private string _planetKey;
+    private SaveSystem _saveSystem;
+    private OfflinePlanetEntry _planet;
 
     private GameObject _activeChest;
     private PassiveIncomePop _activeChestPop;
@@ -25,15 +27,18 @@ public class PassiveIncomeChestController : MonoBehaviour
     internal PassiveIncomePop AvailableChest =>
         isActiveAndEnabled && _activeChestPop != null && _activeChestPop.IsAvailable ? _activeChestPop : null;
 
-    public void Initialize(GeneralGameData generalData, string planetKey)
+    public void Initialize(GeneralGameData generalData, SaveSystem saveSystem, OfflinePlanetEntry planet)
     {
+        string planetKey = planet?.SaveKey;
         if (_planetKey != planetKey)
             ClearChest();
 
         _generalData = generalData;
         _planetKey = planetKey;
+        _saveSystem = saveSystem;
+        _planet = planet;
 
-        _initialized = generalData != null &&
+        _initialized = generalData != null && saveSystem != null &&
                        !string.IsNullOrEmpty(planetKey);
 
         if (!_initialized)
@@ -60,7 +65,8 @@ public class PassiveIncomeChestController : MonoBehaviour
         if (!ValidateConfiguration())
             return;
 
-        if (!OfflinePlanetSaveReader.TryRead(_planetKey, out GameDataSave save, out string error))
+        if (!OfflinePlanetSaveReader.TryRead(_saveSystem, _planet,
+                out GameDataSave save, out string error))
         {
             Debug.LogWarning($"[PassiveIncomeChest] {error}");
             return;

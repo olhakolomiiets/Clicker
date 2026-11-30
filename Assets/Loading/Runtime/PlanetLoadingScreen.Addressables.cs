@@ -38,10 +38,23 @@ namespace PlanetBuilder.Loading
             Show();
             if (!showing)
             {
-                sceneTransitionRunning = false;
+                CancelSceneTransition(null);
                 yield break;
             }
             yield return null;
+
+            if (!GameManager.TryGetSceneContext(out GameManager context))
+            {
+                CancelSceneTransition(null);
+                yield break;
+            }
+            while (context != null && context.HasPendingMetaPlacement)
+                yield return null;
+            if (context != null && !context.TryPrepareSceneChange())
+            {
+                CancelSceneTransition(context);
+                yield break;
+            }
 
             AsyncOperationHandle<SceneInstance> handle = default;
             bool started = false;
@@ -57,8 +70,7 @@ namespace PlanetBuilder.Loading
 
             if (!started)
             {
-                CancelAndHide();
-                sceneTransitionRunning = false;
+                CancelSceneTransition(context);
                 yield break;
             }
 
@@ -68,8 +80,7 @@ namespace PlanetBuilder.Loading
                 Debug.LogError($"[PlanetLoadingScreen] Addressables scene '{address}' failed: {handle.OperationException}", this);
                 // Failed load does not own a live scene. Release its handle.
                 if (handle.IsValid()) Addressables.Release(handle);
-                CancelAndHide();
-                sceneTransitionRunning = false;
+                CancelSceneTransition(context);
                 yield break;
             }
 

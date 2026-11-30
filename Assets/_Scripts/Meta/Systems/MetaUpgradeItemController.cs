@@ -1,6 +1,7 @@
 using UnityEngine;
 using System.Collections.Generic;
 using System;
+using Newtonsoft.Json.Linq;
 
 [RequireComponent(typeof(PlanetObject))]
 public class MetaUpgradeItemController : MonoBehaviour
@@ -15,6 +16,12 @@ public class MetaUpgradeItemController : MonoBehaviour
     public MetaUpgradeItemData data;
     private GameObject instance;
     private GameObject box;
+    private GameObject _instancePrefab;
+    private GameManager _gameManager;
+    internal string SaveId => string.IsNullOrEmpty(upgradeId) ? gameObject.name : upgradeId;
+    private bool CanChangeProgress => _gameManager != null &&
+        _gameManager.IsPlanetDataRestored && !SaveSystem.IsRecoveryRequired;
+    internal void BindSaveContext(GameManager gameManager) => _gameManager = gameManager;
 
     [SerializeField] private UpgradePanelUI panelUI;
     public UpgradePanelUI PanelUI => panelUI;
@@ -45,17 +52,6 @@ public class MetaUpgradeItemController : MonoBehaviour
 
     public event Action OnUpgradePurchased;
 
-    void Awake()
-    {
-        LoadFromES3();
-    }
-
-    void Start()
-    {
-        ApplyLevel(currentLevel);
-        BuildInstance();
-    }
-
     public void SetMetaObjectController(MetaUpgradeObjectController item)
     {
         itemController = item;
@@ -69,7 +65,7 @@ public class MetaUpgradeItemController : MonoBehaviour
 
     public bool CanAdd()
     {
-        if (isActive ||
+        if (!CanChangeProgress || isActive ||
             data == null ||
             data.BoxPrefab == null ||
             data.Upgrades == null ||
@@ -90,23 +86,33 @@ public class MetaUpgradeItemController : MonoBehaviour
 
     public bool CanUpgrade()
     {
-        return TryGetNextUpgradeCost(out double price) &&
+        return CanChangeProgress && TryGetNextUpgradeCost(out double price) &&
                _metaGameRules != null &&
                _metaGameRules.CanAfford(price);
     }
 
     public bool Upgrade()
     {
-        if (!TryGetNextUpgradeCost(out double price) ||
+        if (!CanChangeProgress || !TryGetNextUpgradeCost(out double price) ||
             _metaGameRules == null ||
             !_metaGameRules.TryHandleUpgradeLevel(price))
         {
             return false;
         }
 
-        currentLevel++;
-        ApplyLevel(currentLevel);
-        SaveToES3();
+        try
+        {
+            currentLevel++;
+            ApplyLevel(currentLevel);
+            SaveToES3();
+            if (!_gameManager.TrySaveGeneralGameData()) return false;
+        }
+        catch (Exception exception)
+        {
+            _gameManager.InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
         OnUpgradePurchased?.Invoke();
         return true;
     }
@@ -197,6 +203,8 @@ public class MetaUpgradeItemController : MonoBehaviour
 
         BuildInstance();
         SaveToES3();
+        if (!_gameManager.TrySaveGeneralGameData())
+            throw new InvalidOperationException("Meta upgrade balance could not be saved.");
 
         _metaGameRules.SendDataUpdate();
 
@@ -241,10 +249,14 @@ public class MetaUpgradeItemController : MonoBehaviour
             if (targetPrefab == null)
                 return;
 
-            if (instance != null)
+            if (instance != null && _instancePrefab != targetPrefab)
+            {
                 Destroy(instance);
-
-            instance = Instantiate(targetPrefab, transform);
+                instance = null;
+            }
+            if (instance == null)
+                instance = Instantiate(targetPrefab, transform);
+            _instancePrefab = targetPrefab;
             instance.SetActive(true);
         }
     }
@@ -340,7 +352,7 @@ public class MetaUpgradeItemController : MonoBehaviour
 
     public void LoadFromSave(ItemUpgradeSaveData s)
     {
-        if (s == null) return;
+        ValidateSaveData(s, data);
 
         currentLevel = s.upgradeLevel;
         isActive = s.isActive;
@@ -351,16 +363,45 @@ public class MetaUpgradeItemController : MonoBehaviour
 
     public void SaveToES3()
     {
-        var payload = GetSaveData();
-        ES3.Save(Es3Key, payload, ES3_FILE);
+        if (!CanChangeProgress)
+            throw new InvalidOperationException("Meta progress is not restored.");
+        try
+        {
+            var payload = GetSaveData();
+            ValidateSaveData(payload, data);
+            ES3.Save(Es3Key, payload, ES3_FILE);
+        }
+        catch { _gameManager.InvalidateSaveData(); throw; }
     }
 
     public void LoadFromES3()
     {
-        if (!ES3.KeyExists(Es3Key, ES3_FILE)) return;
+        try { LoadFromSave(ReadValidatedSaveData(SaveId, data) ?? new ItemUpgradeSaveData()); }
+        catch { _gameManager?.InvalidateSaveData(); throw; }
+    }
 
-        var payload = ES3.Load<ItemUpgradeSaveData>(Es3Key, ES3_FILE);
-        LoadFromSave(payload);
+    internal static ItemUpgradeSaveData ReadValidatedSaveData(string id, MetaUpgradeItemData config)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("Missing Meta upgrade ID.");
+        string key = $"upgrade.{id}";
+        JToken stored = MetaVariantsController.ReadStoredValue(ES3_FILE, key);
+        if (stored == null) return null;
+        if (stored is not JObject json)
+            throw new InvalidOperationException($"Invalid upgrade snapshot: {key}.");
+        MetaVariantsController.RequireField(json, "upgradeLevel", JTokenType.Integer);
+        MetaVariantsController.RequireField(json, "isActive", JTokenType.Boolean);
+        var result = ES3.Load<ItemUpgradeSaveData>(key, ES3_FILE);
+        ValidateSaveData(result, config);
+        return result;
+    }
+
+    internal static void ValidateSaveData(ItemUpgradeSaveData save, MetaUpgradeItemData config)
+    {
+        if (config == null || config.Upgrades == null || config.Upgrades.Count == 0 ||
+            save == null || save.upgradeLevel < 0 || save.upgradeLevel >= config.Upgrades.Count ||
+            config.Upgrades[save.upgradeLevel] == null || (!save.isActive && save.upgradeLevel != 0))
+            throw new InvalidOperationException("Invalid Meta upgrade level or configuration.");
     }
 
     #endregion

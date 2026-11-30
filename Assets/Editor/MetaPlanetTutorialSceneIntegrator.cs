@@ -371,7 +371,6 @@ public static class MetaPlanetTutorialSceneIntegrator
         MetaTutorialVideoView view = panel.AddComponent<MetaTutorialVideoView>();
         SetReference(view, "_videoPlayer", videoPlayer);
         SetReference(view, "_skipButton", buttonObject.GetComponent<Button>());
-        SetReference(view, "_skipButtonText", buttonText);
         panel.SetActive(false);
         return view;
     }

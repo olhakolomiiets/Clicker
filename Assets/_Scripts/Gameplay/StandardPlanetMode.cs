@@ -37,8 +37,13 @@ public class StandardPlanetMode : MonoBehaviour, IPlanetMode
 
     public void Load(string data)
     {
+        Load(data, null);
+    }
+
+    internal void Load(string data, System.Action beforeApplyAdaptedData)
+    {
         if (!string.IsNullOrEmpty(data))
-            _gameRules.LoadPlanet(data);
+            _gameRules.LoadPlanet(data, beforeApplyAdaptedData);
 
         _creationItemsCount = _gameData.ItemCount;
         _upgradeItemCount = _gameData.UpgradeItemCount;

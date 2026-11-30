@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 public class MetaPlanetMaterialController : MonoBehaviour
@@ -20,38 +22,16 @@ public class MetaPlanetMaterialController : MonoBehaviour
 
     private const string ES3_FILE = "meta_materials.es3";
     private string Es3Key => $"materials.{controllerId}";
+    internal string SaveId => controllerId;
+    private bool CanChangeProgress => _gameManager != null &&
+        _gameManager.IsPlanetDataRestored && !SaveSystem.IsRecoveryRequired;
+    internal void BindSaveContext(GameManager gameManager) => _gameManager = gameManager;
 
     public event Action OnMaterialSelected;
 
     public IReadOnlyList<PlanetMaterialVariant> Materials => data != null && data.Materials != null
         ? data.Materials
         : Array.Empty<PlanetMaterialVariant>();
-
-    private void Start()
-    {
-        InitStateIfNeeded();
-        LoadFromES3();
-
-        bool defaultUnlockedNow = false;
-
-        if (IsValidIndex(DefaultMaterialIndex) &&
-            !state[DefaultMaterialIndex].isBought)
-        {
-            state[DefaultMaterialIndex].isBought = true;
-            defaultUnlockedNow = true;
-        }
-
-        ApplyVisualStateFromFlags();
-
-        if (activeMaterialId < 0 && IsValidIndex(DefaultMaterialIndex))
-        {
-            SelectMaterial(DefaultMaterialIndex);
-        }
-        else if (defaultUnlockedNow)
-        {
-            SaveToES3();
-        }
-    }
 
     private void InitStateIfNeeded()
     {
@@ -61,18 +41,16 @@ public class MetaPlanetMaterialController : MonoBehaviour
             return;
         }
 
-        if (state != null && state.Count == data.Materials.Count)
-            return;
-
-        state = new List<PlanetMaterialSaveData>();
-
-        for (int i = 0; i < data.Materials.Count; i++)
+        state ??= new List<PlanetMaterialSaveData>();
+        if (state.Count > data.Materials.Count || state.Any(s => s == null))
+            throw new InvalidOperationException("Incompatible Meta materials state.");
+        while (state.Count < data.Materials.Count)
             state.Add(new PlanetMaterialSaveData());
     }
 
     public bool BuyMaterial(int index)
     {
-        if (!IsValidIndex(index))
+        if (!CanChangeProgress || !IsValidIndex(index))
             return false;
 
         if (state[index].isBought)
@@ -102,17 +80,25 @@ public class MetaPlanetMaterialController : MonoBehaviour
         if (!_metaGameRules.TryHandleVariantItem(price))
             return false;
 
-        state[index].isBought = true;
-        SelectMaterial(index);
-
-        _gameManager.SaveGeneralGameData();
-        PlayerPrefs.Save();
+        try
+        {
+            state[index].isBought = true;
+            SelectMaterial(index);
+            if (!_gameManager.TrySaveGeneralGameData()) return false;
+        }
+        catch (Exception exception)
+        {
+            _gameManager.InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
 
         return true;
     }
 
     public void SelectMaterial(int index)
     {
+        if (!CanChangeProgress) return;
         if (!IsValidIndex(index)) return;
         if (!state[index].isBought) return;
 
@@ -196,44 +182,68 @@ public class MetaPlanetMaterialController : MonoBehaviour
 
     public void LoadFromSave(PlanetMaterialControllerSaveData save)
     {
-        if (save == null || save.materials == null) return;
-
+        ValidateSaveData(save);
+        state = new List<PlanetMaterialSaveData>();
         InitStateIfNeeded();
 
-        for (int i = 0; i < save.materials.Count && i < state.Count; i++)
+        for (int i = 0; i < save.materials.Count; i++)
         {
             state[i].isBought = save.materials[i].isBought;
             state[i].isActive = save.materials[i].isActive;
         }
 
+        if (IsValidIndex(DefaultMaterialIndex))
+        {
+            state[DefaultMaterialIndex].isBought = true;
+            if (!state.Any(s => s.isActive))
+                state[DefaultMaterialIndex].isActive = true;
+        }
         ApplyVisualStateFromFlags();
+    }
+
+    internal PlanetMaterialControllerSaveData ReadSaveData()
+    {
+        JObject json = MetaVariantsController.ReadJsonSnapshot(ES3_FILE, Es3Key);
+        if (json == null)
+        {
+            var initial = new PlanetMaterialControllerSaveData { id = controllerId };
+            ValidateSaveData(initial);
+            return initial;
+        }
+        MetaVariantsController.RequireField(json, "id", JTokenType.String);
+        MetaVariantsController.ValidatePurchaseFlags(json["materials"]);
+        var save = json.ToObject<PlanetMaterialControllerSaveData>();
+        ValidateSaveData(save);
+        return save;
+    }
+
+    internal void ValidateSaveData(PlanetMaterialControllerSaveData save)
+    {
+        if (string.IsNullOrWhiteSpace(controllerId) || data == null || data.Materials == null ||
+            data.Materials.Any(m => m == null) || save == null || save.id != controllerId ||
+            save.materials == null || save.materials.Count > data.Materials.Count ||
+            save.materials.Any(m => m == null || (m.isActive && !m.isBought)) ||
+            save.materials.Count(m => m.isActive) > 1)
+            throw new InvalidOperationException("Invalid Meta materials snapshot or configuration.");
     }
 
     public void SaveToES3()
     {
-        var json = JsonUtility.ToJson(GetSaveData(), true);
-        ES3.Save(Es3Key, json, ES3_FILE);
+        if (!CanChangeProgress)
+            throw new InvalidOperationException("Meta progress is not restored.");
+        try
+        {
+            var save = GetSaveData();
+            ValidateSaveData(save);
+            ES3.Save(Es3Key, JsonUtility.ToJson(save, true), ES3_FILE);
+        }
+        catch { _gameManager.InvalidateSaveData(); throw; }
     }
 
     public void LoadFromES3()
     {
-        if (!ES3.KeyExists(Es3Key, ES3_FILE)) return;
-
-        var json = ES3.Load<string>(Es3Key, ES3_FILE);
-        if (string.IsNullOrEmpty(json)) return;
-
-        var save = JsonUtility.FromJson<PlanetMaterialControllerSaveData>(json);
-        LoadFromSave(save);
-    }
-
-    private void OnApplicationPause(bool pause)
-    {
-        if (pause) SaveToES3();
-    }
-
-    private void OnDisable()
-    {
-        SaveToES3();
+        try { LoadFromSave(ReadSaveData()); }
+        catch { _gameManager?.InvalidateSaveData(); throw; }
     }
 }
 

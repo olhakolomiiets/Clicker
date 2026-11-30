@@ -25,11 +25,18 @@ public class GameManager : MonoBehaviour
 
     private bool _isGameSaved = true;
 
-    internal bool IsPlanetDataRestored { get; private set; }
+    private bool _isPlanetDataRestored;
+    internal bool IsPlanetDataRestored
+    {
+        // A saved, departing Meta context must not accept changes while the scene loads.
+        get => _isPlanetDataRestored &&
+            !(_planetMode is MetaPlanetMode && _isGameSaved && !_iapGameContextReady);
+        private set => _isPlanetDataRestored = value;
+    }
     internal event Action OnPlanetDataRestored;
     internal bool IsPlanetCompletionReady => IsPlanetDataRestored &&
         !_iapApplicationPaused && isActiveAndEnabled && _planetMode is StandardPlanetMode &&
-        !SaveSystem.IsIapRecoveryRequired && !SaveSystem.IsPassiveIncomeRecoveryRequired;
+        !SaveSystem.IsRecoveryRequired;
     internal bool PlanetCompletionVideoConfirmed =>
         _planetMode is StandardPlanetMode mode && mode.PlanetCompletionVideoConfirmed;
 
@@ -93,29 +100,16 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        LoadGeneralGameData();
-
-        // Scene loads restore rewards; only process startup captures offline time here.
-        if (!_iapApplicationPaused && _observedOfflineReturnUtc == DateTime.MinValue)
-            PrepareOfflinePlanetRewards();
-
-        _generalGameData.MetaUpgradeEffects = new MetaUpgradeEffects();
-        _generalGameData.MetaUpgradeEffects.Rebuild(_metaUpgradeConfigs);
-
-        if (_planetMode is MetaPlanetMode metaPlanetMode)
+        if (!TryRestoreSaveData(
+                initializeMode: true,
+                prepareOfflineRewards:
+                    !_iapApplicationPaused &&
+                    _observedOfflineReturnUtc == DateTime.MinValue))
         {
-            metaPlanetMode.ConfigureCurrencyExchange(
-                _saveSystem,
-                _offlinePlanetCatalog);
+            return;
         }
 
-        _planetMode.Initialize(_generalGameData);
-
         ConnectPurchaseManager();
-
-        if (_isGameSaved)
-        {
-            LoadSavedData();
 
 #if UNITY_EDITOR
             if (_planetMode is StandardPlanetMode)
@@ -173,7 +167,6 @@ public class GameManager : MonoBehaviour
                 }
             }
 #endif
-        }
 
 #if UNITY_EDITOR
         if (gameObject.scene.name == "PlanetMeta")
@@ -186,7 +179,8 @@ public class GameManager : MonoBehaviour
         {
             standardMode.SetPassiveIncomeSaver(SavePassiveIncomeReward);
 
-            _passiveIncomeChestController?.Initialize(_generalGameData, _saveSystem.PlanetSaveKey);
+            _passiveIncomeChestController?.Initialize(_generalGameData, _saveSystem,
+                FindOfflinePlanet(_saveSystem.PlanetSaveKey));
 
             standardMode.TryActivatePassiveIncome();
         }
@@ -203,7 +197,18 @@ public class GameManager : MonoBehaviour
             }
 
             if (shouldSave)
-                PlayerPrefs.Save();
+            {
+                try
+                {
+                    _saveSystem.Flush();
+                }
+                catch (Exception exception)
+                {
+                    InvalidateSaveData();
+                    Debug.LogException(exception, this);
+                    return;
+                }
+            }
         }
 
         // Journal recovery can finish after the shop's OnEnable.
@@ -225,7 +230,7 @@ public class GameManager : MonoBehaviour
 
     public IapGrantResult GrantIapPurchase(string store, string transactionId, string productId)
     {
-        if (SaveSystem.IsIapRecoveryRequired)
+        if (SaveSystem.IsRecoveryRequired)
         {
             UnregisterIapGameContext();
             return IapGrantResult.Deferred;
@@ -242,6 +247,8 @@ public class GameManager : MonoBehaviour
 
         StandardPlanetMode openPlanet = null;
         string planetSnapshot = null;
+        SaveSystem.SaveSource planetSource = null;
+        SaveSystem.SaveSource generalSource = null;
         double updatedMoney = 0d;
         if (reward.PlanetKey != null)
         {
@@ -252,19 +259,16 @@ public class GameManager : MonoBehaviour
                 if (openPlanet == null || !openPlanet.HasInitializedIapData)
                     return IapGrantResult.Deferred;
 
+                planetSource = _saveSystem.GetPlanetSource();
                 planetSave = JsonUtility.FromJson<GameDataSave>(_planetMode.Save());
             }
-            else if (!OfflinePlanetSaveReader.TryRead(reward.PlanetKey, out planetSave, out _))
+            else if (!OfflinePlanetSaveReader.TryRead(_saveSystem, FindOfflinePlanet(reward.PlanetKey),
+                out planetSave, out planetSource, out _, out _))
             {
                 return IapGrantResult.Deferred;
             }
 
-            // The offline reader accepts older saves with fewer structural checks.
-            if (planetSave.ItemCount == null || planetSave.ItemCount.Count == 0 ||
-                planetSave.UpgradeItemCount == null || planetSave.Managers?.Count != planetSave.ItemCount.Count ||
-                planetSave.ItemBonusMultiplayer?.Count != planetSave.ItemCount.Count ||
-                planetSave.ItemMaxCountHelper?.Count != planetSave.ItemCount.Count ||
-                !TryAddIapBalance(planetSave.Money, reward.Money, out updatedMoney))
+            if (!TryAddIapBalance(planetSave.Money, reward.Money, out updatedMoney))
             {
                 return IapGrantResult.Deferred;
             }
@@ -277,6 +281,7 @@ public class GameManager : MonoBehaviour
         double updatedDiamonds = 0d;
         if (reward.Diamonds > 0d)
         {
+            generalSource = _saveSystem.GetGeneralSource();
             var generalSave = JsonUtility.FromJson<GeneralGameDataSave>(_generalGameData.GetSaveData());
             if (!TryAddIapBalance(generalSave.Diamonds, reward.Diamonds, out updatedDiamonds))
                 return IapGrantResult.Deferred;
@@ -296,11 +301,13 @@ public class GameManager : MonoBehaviour
                 starterPackPurchased: reward.StarterPackPurchased,
                 specialOfferPurchased: reward.SpecialOfferPurchased,
                 adsRemoved: reward.AdsRemoved,
-                coinsBoosterPurchased: reward.CoinsBoosterPurchased);
+                coinsBoosterPurchased: reward.CoinsBoosterPurchased,
+                planetSource: planetSource,
+                generalSource: generalSource);
         }
         catch
         {
-            if (SaveSystem.IsIapRecoveryRequired)
+            if (SaveSystem.IsRecoveryRequired)
                 UnregisterIapGameContext();
 
             throw;
@@ -388,7 +395,7 @@ public class GameManager : MonoBehaviour
 
     internal bool RestoreNoAds(string store, string transactionId)
     {
-        if (!HasReadyIapGameContext() || SaveSystem.IsIapRecoveryRequired)
+        if (!HasReadyIapGameContext() || SaveSystem.IsRecoveryRequired)
             return false;
 
         bool restored;
@@ -398,7 +405,7 @@ public class GameManager : MonoBehaviour
         }
         catch
         {
-            if (SaveSystem.IsIapRecoveryRequired)
+            if (SaveSystem.IsRecoveryRequired)
                 UnregisterIapGameContext();
 
             throw;
@@ -412,7 +419,7 @@ public class GameManager : MonoBehaviour
 
     private bool HasReadyIapGameContext()
     {
-        return _iapGameContextReady && !_iapApplicationPaused && isActiveAndEnabled &&
+        return IsPlanetDataRestored && _iapGameContextReady && !_iapApplicationPaused && isActiveAndEnabled &&
                _saveSystem != null && _planetModeBehaviour != null && _planetMode != null && _generalGameData != null;
     }
 
@@ -470,6 +477,111 @@ public class GameManager : MonoBehaviour
         };
     }
 
+    internal void InvalidateSaveData()
+    {
+        IsPlanetDataRestored = false;
+        UnregisterIapGameContext();
+    }
+
+    internal bool TrySaveCurrentContext()
+    {
+        _isGameSaved = false;
+        if (!_isPlanetDataRestored || SaveSystem.IsRecoveryRequired)
+            return false;
+        try
+        {
+            if (_planetMode is MetaPlanetMode metaMode)
+                metaMode.SaveMetaProgress();
+            SaveSystem.SaveSource planetSource = _saveSystem.GetPlanetSource();
+            SaveSystem.SaveSource generalSource = _saveSystem.GetGeneralSource();
+            _saveSystem.SaveContext(new List<string> { _planetMode.Save() },
+                new List<string> { _generalGameData.GetSaveData() }, planetSource, generalSource);
+            _saveSystem.Flush();
+            _isGameSaved = true;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
+    }
+
+    internal bool HasPendingMetaPlacement
+    {
+        get
+        {
+            if (_planetMode is not MetaPlanetMode)
+                return false;
+            foreach (GameObject root in gameObject.scene.GetRootGameObjects())
+                foreach (var rotator in root.GetComponentsInChildren<MetaObjectPlaceRotator>(true))
+                    if (rotator.isRotating)
+                        return true;
+            return false;
+        }
+    }
+
+    internal static bool TryGetSceneContext(out GameManager context)
+    {
+        context = null;
+        Scene scene = SceneManager.GetActiveScene();
+        foreach (GameObject root in scene.GetRootGameObjects())
+        {
+            foreach (GameManager candidate in root.GetComponentsInChildren<GameManager>(true))
+            {
+                if (context != null)
+                {
+                    Debug.LogError($"[SceneTransition] Multiple GameManagers in '{scene.name}'.");
+                    return false;
+                }
+                context = candidate;
+            }
+        }
+        if (context == null && LastSceneLoader.TryGetSceneId(scene.name, out _))
+        {
+            Debug.LogError($"[SceneTransition] GameManager is missing in '{scene.name}'.");
+            return false;
+        }
+        return true;
+    }
+
+    internal static bool TryPrepareSceneChange(out GameManager context)
+    {
+        return TryGetSceneContext(out context) &&
+            (context == null || context.TryPrepareSceneChange());
+    }
+
+    internal bool TryPrepareSceneChange()
+    {
+        if (!IsPlanetDataRestored || _iapApplicationPaused || SaveSystem.IsRecoveryRequired)
+            return false;
+        if (HasPendingMetaPlacement)
+        {
+            Debug.LogWarning("[SceneTransition] Meta object placement must finish before leaving.", this);
+            return false;
+        }
+        if (!TrySaveCurrentContext())
+            return false;
+        if (_planetMode is MetaPlanetMode)
+            UnregisterIapGameContext();
+        else
+            // Ordinary planets keep producing until their existing OnDisable save.
+            _isGameSaved = false;
+        return true;
+    }
+
+    internal void ResumeAfterCancelledSceneChange()
+    {
+        // A failed write still requires restoration; cancellation must not clear that protection.
+        if (!_isPlanetDataRestored || SaveSystem.IsRecoveryRequired || !isActiveAndEnabled)
+            return;
+        _isGameSaved = false;
+        _iapGameContextReady = true;
+        if (!_iapApplicationPaused)
+            PaywallManager.Instance?.RegisterGameContext(this);
+    }
+
     private void UnregisterIapGameContext()
     {
         _iapGameContextReady = false;
@@ -485,22 +597,28 @@ public class GameManager : MonoBehaviour
         _iapApplicationPaused = false;
     }
 
-    private DateTime ObserveOfflineReturnUtc()
+    private DateTime ObserveOfflineReturnUtc(DateTime utcNow)
     {
-        string exitTime = _generalGameData.ExitTime;
-
         if (_observedOfflineReturnUtc == DateTime.MinValue ||
-            _observedOfflineExitTime != exitTime)
+            _observedOfflineExitTime != _generalGameData.ExitTime)
         {
-            _observedOfflineExitTime = exitTime;
-            _observedOfflineReturnUtc = DateTime.UtcNow;
+            return utcNow;
         }
 
         return _observedOfflineReturnUtc;
     }
 
-    private bool CaptureOfflinePlanetRewards(DateTime utcNow)
+    private OfflinePlanetEntry FindOfflinePlanet(string saveKey)
     {
+        return _offlinePlanetCatalog?.Planets?.Find(p => p != null && p.SaveKey == saveKey);
+    }
+
+    private bool CaptureOfflinePlanetRewards(
+        DateTime utcNow,
+        out bool changed)
+    {
+        changed = false;
+
         if (_offlinePlanetCatalog == null ||
             _offlinePlanetCatalog.PassiveIncomeConfig == null ||
             _offlinePlanetCatalog.Planets == null ||
@@ -526,7 +644,7 @@ public class GameManager : MonoBehaviour
             out int newOfflineSeconds);
 
         if (!captured && !modeChanged)
-            return false;
+            return true;
 
         if (captured && newOfflineSeconds > 0)
         {
@@ -610,7 +728,7 @@ public class GameManager : MonoBehaviour
                 }
 
                 if (!OfflinePlanetSaveReader.TryRead(
-                        entry.SaveKey,
+                        _saveSystem, entry,
                         out GameDataSave planetSave,
                         out string error))
                 {
@@ -691,6 +809,7 @@ public class GameManager : MonoBehaviour
 
         // Применяем только полностью подготовленные данные.
         _generalGameData.SetData(working.GetSaveData());
+        changed = true;
 
         Debug.Log(
             $"[OfflinePlanetRewards] Prepared | " +
@@ -703,51 +822,220 @@ public class GameManager : MonoBehaviour
 
     private void SavePassiveIncomeReward()
     {
-        _saveSystem.SavePassiveIncomeReward(
-            new List<string> { _planetMode.Save() },
-            new List<string> { _generalGameData.GetSaveData() }
-        );
+        try
+        {
+            SaveSystem.SaveSource planetSource = _saveSystem.GetPlanetSource();
+            SaveSystem.SaveSource generalSource = _saveSystem.GetGeneralSource();
+            _saveSystem.SavePassiveIncomeReward(
+                new List<string> { _planetMode.Save() },
+                new List<string> { _generalGameData.GetSaveData() },
+                planetSource, generalSource);
+        }
+        catch
+        {
+            InvalidateSaveData();
+            throw;
+        }
     }
 
     public void SaveGame()
     {
-        if (TrySavePlanetSnapshot())
-            _isGameSaved = true;
+        if (!IsPlanetDataRestored)
+            return;
+        _isGameSaved = false;
+        if (_planetMode is MetaPlanetMode)
+        {
+            TrySaveCurrentContext();
+            // A manual checkpoint does not finish the active gameplay session.
+            _isGameSaved = false;
+        }
+        else
+            TrySavePlanetSnapshot();
     }
 
     internal bool TrySavePlanetSnapshot()
     {
-        if (_planetMode == null || SaveSystem.IsPassiveIncomeRecoveryRequired)
-            return false;
-
-        List<string> dataToSave = new()
+        if (!IsPlanetDataRestored ||
+            _planetMode == null ||
+            SaveSystem.IsRecoveryRequired)
         {
-            _planetMode.Save()
-        };
+            return false;
+        }
 
-        _saveSystem.SaveThePlanet(dataToSave);
-        return true;
+        try
+        {
+            if (_planetMode is MetaPlanetMode metaMode)
+                metaMode.SaveMetaProgress();
+            SaveSystem.SaveSource source = _saveSystem.GetPlanetSource();
+            _saveSystem.SaveThePlanet(new List<string> { _planetMode.Save() }, source);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
+    }
+
+    private bool TryRestoreSaveData(
+        bool initializeMode,
+        bool prepareOfflineRewards)
+    {
+        IsPlanetDataRestored = false;
+        _saveSystem.BindGameContext(this);
+
+        try
+        {
+            LoadGeneralGameData(out string generalRawJson);
+
+            DateTime returnUtc = DateTime.UtcNow;
+
+            Action applyMetaProgress = (_planetMode as MetaPlanetMode)?.PrepareSaveRestoration(this);
+            var effects = new MetaUpgradeEffects();
+            effects.Rebuild(_metaUpgradeConfigs);
+            applyMetaProgress?.Invoke();
+            _generalGameData.MetaUpgradeEffects = effects;
+
+            if (initializeMode)
+            {
+                if (_planetMode is MetaPlanetMode metaPlanetMode)
+                {
+                    metaPlanetMode.ConfigureCurrencyExchange(
+                        _saveSystem,
+                        _offlinePlanetCatalog);
+                }
+
+                _planetMode.Initialize(_generalGameData);
+            }
+
+            LoadSavedData(out string planetRawJson);
+            _saveSystem.ConfirmRestoredContext(planetRawJson, generalRawJson,
+                _planetMode is StandardPlanetMode);
+
+            IsPlanetDataRestored = true;
+
+            CompleteMetaPlanetTransition(generalRawJson);
+
+            if (prepareOfflineRewards)
+                PrepareOfflinePlanetRewards(returnUtc);
+
+            if (_planetMode is MetaPlanetMode restoredMetaMode)
+                restoredMetaMode.UpdateData();
+            OnPlanetDataRestored?.Invoke();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            IsPlanetDataRestored = false;
+
+            UnregisterIapGameContext();
+            Debug.LogException(exception, this);
+
+            return false;
+        }
+    }
+
+    private void CompleteMetaPlanetTransition(string originalRawJson)
+    {
+        if (SaveSystem.HasCompletedMetaPlanetTransition)
+            return;
+
+        SaveSystem.SaveSource source = _saveSystem.GetGeneralSource();
+        var snapshot = JsonUtility.FromJson<GeneralGameDataSave>(_generalGameData.GetSaveData());
+        if (originalRawJson != null)
+        {
+            snapshot.ActivePlanet = snapshot.ActivePlanet switch
+            {
+                1 => 2,
+                2 => 3,
+                3 => 4,
+                _ => throw new InvalidOperationException("Unsupported legacy ActivePlanet value.")
+            };
+            _saveSystem.RegisterPendingBackup(source.Key, originalRawJson);
+        }
+
+        string json = JsonUtility.ToJson(snapshot);
+        _saveSystem.SaveGeneralProgress(new List<string> { json }, source,
+            completeTransition: true,
+            completePlanetTutorial: PlayerPrefs.GetInt(SaveSystem.LegacyTutorialCompletedKey, 0) == 1);
+        _generalGameData.SetData(json);
+        _planetMode.UpdateData();
+    }
+
+    internal bool TryGrantMetaTutorialStartingDiamonds(double amount)
+    {
+        if (!IsPlanetDataRestored || SaveSystem.IsRecoveryRequired)
+            return false;
+        try
+        {
+            if (PlayerPrefs.GetInt(SaveSystem.StartingDiamondsGrantedKey, 0) == 1)
+                return true;
+
+            SaveSystem.SaveSource source = _saveSystem.GetGeneralSource();
+            var snapshot = JsonUtility.FromJson<GeneralGameDataSave>(_generalGameData.GetSaveData());
+            if (!TryAddIapBalance(snapshot.Diamonds, amount, out double diamonds))
+                return false;
+            snapshot.Diamonds = diamonds;
+            string json = JsonUtility.ToJson(snapshot);
+            _saveSystem.SaveGeneralProgress(new List<string> { json }, source,
+                completeTransition: false, grantStartingDiamonds: true);
+            _generalGameData.SetData(json);
+            _planetMode.UpdateData();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
     }
 
     public void LoadSavedData()
     {
-        IsPlanetDataRestored = false;
+        LoadSavedData(out _);
+    }
+
+    private void LoadSavedData(out string rawJson)
+    {
+        rawJson = null;
         if (_planetMode == null)
-            return;
+            throw new InvalidOperationException("Planet mode is missing.");
 
-        List<string> data = _saveSystem.LoadPlanet();
+        List<string> data = _saveSystem.LoadPlanet(
+            _planetMode is StandardPlanetMode);
 
-        if (data.Count > 0)
-            _planetMode.Load(data[0]);
-        else if (gameObject.scene.name == "PlanetLevel1" && _planetMode is StandardPlanetMode standardMode)
+        if (data == null)
         {
-            // Apply the starting SmallTree through the same visual path as a saved planet.
-            standardMode.Load(string.Empty);
+            throw new InvalidOperationException(
+                _saveSystem.LastLoadError ??
+                "Planet save could not be loaded.");
+        }
+
+        rawJson = _saveSystem.LastPlanetRawJson;
+        if (data.Count > 0)
+        {
+            if (_planetMode is StandardPlanetMode standardMode)
+            {
+                // Pin this read's wrapper before applying data can invoke other callbacks.
+                string originalRawJson = rawJson;
+                string saveKey = _saveSystem.PlanetSaveKey;
+                standardMode.Load(data[0],
+                    () => _saveSystem.RegisterPendingBackup(saveKey, originalRawJson));
+            }
+            else
+            {
+                _planetMode.Load(data[0]);
+            }
+        }
+        else if (gameObject.scene.name == "PlanetLevel1" &&
+                 _planetMode is StandardPlanetMode firstPlanetMode)
+        {
+            firstPlanetMode.Load(string.Empty);
         }
 
         _isGameSaved = false;
-        IsPlanetDataRestored = true;
-        OnPlanetDataRestored?.Invoke();
     }
 
     internal bool CanAccessPlanetScene(string sceneName)
@@ -759,7 +1047,7 @@ public class GameManager : MonoBehaviour
     internal bool TryConfirmPlanetCompletion()
     {
         if (!IsPlanetCompletionReady || _saveSystem == null || _generalGameData == null ||
-            SaveSystem.IsPassiveIncomeRecoveryRequired || SaveSystem.IsIapRecoveryRequired)
+            SaveSystem.IsRecoveryRequired)
         {
             return false;
         }
@@ -783,23 +1071,57 @@ public class GameManager : MonoBehaviour
 
     public void SaveGeneralGameData()
     {
-        if (SaveSystem.IsPassiveIncomeRecoveryRequired)
-            return;
+        TrySaveGeneralGameData();
+    }
 
-        List<string> dataToSave = new()
+    internal bool TrySaveGeneralGameData()
+    {
+        if (!IsPlanetDataRestored ||
+            SaveSystem.IsRecoveryRequired)
         {
-            _generalGameData.GetSaveData()
-        };
+            return false;
+        }
 
-        _saveSystem.SaveTheGame(dataToSave);
+        try
+        {
+            SaveSystem.SaveSource source = _saveSystem.GetGeneralSource();
+            _saveSystem.SaveTheGame(new List<string> { _generalGameData.GetSaveData() }, source);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            InvalidateSaveData();
+            Debug.LogException(exception, this);
+            return false;
+        }
     }
 
     public void LoadGeneralGameData()
     {
+        LoadGeneralGameData(out _);
+    }
+
+    private void LoadGeneralGameData(out string rawJson)
+    {
+        rawJson = null;
         List<string> data = _saveSystem.LoadGame();
 
+        if (data == null)
+        {
+            throw new InvalidOperationException(
+                _saveSystem.LastLoadError ??
+                "General save could not be loaded.");
+        }
+
+        rawJson = _saveSystem.LastGeneralRawJson;
         if (data.Count > 0)
             _generalGameData.SetData(data[0]);
+        else if (SaveSystem.HasCompletedMetaPlanetTransition ||
+                 PlayerPrefs.HasKey(GearsSaveKey) || PlayerPrefs.HasKey(BatteriesSaveKey) ||
+                 PlayerPrefs.HasKey(LikesSaveKey) || PlayerPrefs.HasKey("SaveMetaPlanet") ||
+                 PlayerPrefs.GetInt(SaveSystem.LegacyTutorialCompletedKey, 0) == 1 ||
+                 PlayerPrefs.GetInt(SaveSystem.PlanetTutorialCompletedKey, 0) == 1)
+            throw new InvalidOperationException("General save is missing for an existing profile.");
 
         Debug.Log(
             $"[PassiveIncomeTime] LOADED | " +
@@ -810,18 +1132,36 @@ public class GameManager : MonoBehaviour
         );
     }
 
-    private void PrepareOfflinePlanetRewards()
+    private void PrepareOfflinePlanetRewards(DateTime returnUtc)
     {
-        if (CaptureOfflinePlanetRewards(ObserveOfflineReturnUtc()))
+        DateTime observedUtc = ObserveOfflineReturnUtc(returnUtc);
+
+        if (!CaptureOfflinePlanetRewards(
+                observedUtc,
+                out bool changed))
         {
-            SaveGeneralGameData();
-            PlayerPrefs.Save();
+            throw new InvalidOperationException(
+                "Offline planet rewards could not be prepared.");
+        }
+
+        if (changed)
+        {
+            if (!TrySaveGeneralGameData())
+            {
+                throw new InvalidOperationException(
+                    "General save was rejected during offline reward preparation.");
+            }
+
+            _saveSystem.Flush();
 
             Debug.Log(
                 $"[PassiveIncomeTime] SAVED AFTER CAPTURE | " +
                 $"Pending={_generalGameData.PendingOfflineSeconds}s"
             );
         }
+
+        _observedOfflineExitTime = _generalGameData.ExitTime;
+        _observedOfflineReturnUtc = observedUtc;
     }
 
     public void ResetGame()
@@ -832,11 +1172,15 @@ public class GameManager : MonoBehaviour
 
     private void OnApplicationPause(bool pauseStatus)
     {
-        if (_generalGameData == null || _planetMode == null ||
+        if (!_isPlanetDataRestored ||
+            _generalGameData == null ||
+            _planetMode == null ||
             pauseStatus == _iapApplicationPaused)
+        {
             return;
+        }
 
-        if (SaveSystem.IsIapRecoveryRequired || SaveSystem.IsPassiveIncomeRecoveryRequired)
+        if (SaveSystem.IsRecoveryRequired)
         {
             UnregisterIapGameContext();
             return;
@@ -856,10 +1200,8 @@ public class GameManager : MonoBehaviour
                 $"Pending={_generalGameData.PendingOfflineSeconds}s"
             );
 
-            SaveGame();
-            SaveGeneralGameData();
-
-            PlayerPrefs.Save();
+            if (!TrySaveCurrentContext())
+                return;
 
             Debug.Log(
                 $"[PassiveIncomeTime] EXIT SAVED | " +
@@ -868,13 +1210,20 @@ public class GameManager : MonoBehaviour
         }
         else
         {
+            bool wasDepartingMeta = _planetMode is MetaPlanetMode &&
+                _isGameSaved && !_iapGameContextReady;
             if (_iapApplicationPaused)
             {
-                LoadGeneralGameData();
-                PrepareOfflinePlanetRewards();
-                LoadSavedData();
+                if (!TryRestoreSaveData(
+                        initializeMode: false,
+                        prepareOfflineRewards: true))
+                {
+                    return;
+                }
+
                 Debug.Log("GameManager /// OnApplicationPause /// Load");
 
+                _iapGameContextReady = true;
                 if (_planetMode is StandardPlanetMode standardMode)
                 {
                     standardMode.TryActivatePassiveIncome();
@@ -883,6 +1232,13 @@ public class GameManager : MonoBehaviour
             }
 
             _iapApplicationPaused = false;
+            if (wasDepartingMeta)
+            {
+                // Resume callbacks can update offline data; seal a fresh snapshot before unloading.
+                if (TrySaveCurrentContext())
+                    UnregisterIapGameContext();
+                return;
+            }
             if (_iapGameContextReady && isActiveAndEnabled)
             {
                 PaywallManager.Instance?.RegisterGameContext(this);
@@ -898,7 +1254,6 @@ public class GameManager : MonoBehaviour
 
     private void OnDisable()
     {
-        IsPlanetDataRestored = false;
         UnregisterIapGameContext();
 
         if (_planetMode != null && _purchaseManager != null)
@@ -908,16 +1263,22 @@ public class GameManager : MonoBehaviour
             _purchaseManager.OnPurchasingBooster -= _planetMode.ActivatePurchasedBooster;
         }
 
-        if (!_isGameSaved)
+        try
         {
-            SaveGame();
-            SaveGeneralGameData();
+            if (!_isGameSaved && _planetMode is not MetaPlanetMode)
+            {
+                TrySaveCurrentContext();
+            }
+        }
+        finally
+        {
+            IsPlanetDataRestored = false;
         }
     }
 
     private void OnDestroy()
     {
-        if (!_isGameSaved)
+        if (!_isGameSaved && _planetMode is not MetaPlanetMode)
         {
             SaveGame();
             SaveGeneralGameData();
@@ -944,7 +1305,7 @@ public class GameManager : MonoBehaviour
         foreach (var entry in catalog.Planets)
         {
             if (!OfflinePlanetSaveReader.TryRead(
-                    entry.SaveKey,
+                    _saveSystem, entry,
                     out GameDataSave save,
                     out string error))
             {

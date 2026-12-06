@@ -260,6 +260,12 @@ namespace PlanetBuilder.Loading
 
         internal void LoadBuiltInScene(string sceneName, bool waitForFirstCycle, Action onFailure)
         {
+            if (sceneName == "PlanetLevel5" && !SaveSystem.HasPurchasedRobotPartsFactory)
+            {
+                Debug.LogWarning("[PlanetLoadingScreen] RobotPartsFactory is required for PlanetLevel5.", this);
+                onFailure?.Invoke();
+                return;
+            }
             if (sceneTransitionRunning)
             {
                 Debug.LogWarning("[PlanetLoadingScreen] A scene transition is already in progress.", this);

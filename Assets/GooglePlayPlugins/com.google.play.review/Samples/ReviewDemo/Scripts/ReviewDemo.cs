@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#if UNITY_ANDROID || UNITY_EDITOR
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -152,3 +153,4 @@ namespace Google.Play.Review.Samples.ReviewDemo
         }
     }
 }
+#endif

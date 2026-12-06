@@ -99,6 +99,9 @@ public class LevelController : MonoBehaviour
                 data.Money >= nextPlanetPrice &&
                 generalData.ActivePlanet == level;
 
+            if (level == 4)
+                hasEnough = SaveSystem.HasPurchasedRobotPartsFactory && !SaveSystem.HasPlanetLevel5Progress;
+
             if (_moneyDependentGO != null)
                 _moneyDependentGO.SetActive(hasEnough);
 
@@ -117,8 +120,9 @@ public class LevelController : MonoBehaviour
         {
             int sceneIndex = i + 1;
 
-            bool isFree = sceneIndex < FreeScenesCount;
-            bool isUnlocked = isFree || generalData.ActivePlanet > sceneIndex;
+            bool isUnlocked = IsSceneUnlocked(sceneIndex, generalData);
+            if (sceneIndex == 4)
+                isUnlocked &= SaveSystem.HasPlanetLevel5Progress;
 
             _levelButtons[i].interactable = isUnlocked;
 
@@ -150,6 +154,13 @@ public class LevelController : MonoBehaviour
             bool hasEnoughMoney = data != null && data.Money >= nextPlanetPrice;
             bool isActive = isCurrentPurchase && hasEnoughMoney;
 
+            if (paidSceneIndex == 4)
+            {
+                alreadyPurchased = SaveSystem.HasPlanetLevel5Progress;
+                isActive = SaveSystem.HasPurchasedRobotPartsFactory;
+                _buyButtons[i].interactable = isActive;
+            }
+
             _buyButtons[i].gameObject.SetActive(!alreadyPurchased);
 
             ColorBlock colors = _buyButtons[i].colors;
@@ -167,6 +178,12 @@ public class LevelController : MonoBehaviour
     {
         if (data == null || generalData == null)
             return;
+
+        if (level == 4)
+        {
+            LoadSceene(4);
+            return;
+        }
 
         int buyButtonIndex = level - FirstPaidSceneIndex;
 
@@ -198,7 +215,9 @@ public class LevelController : MonoBehaviour
     internal static bool IsSceneUnlocked(int sceneId, GeneralGameData generalData)
     {
         return generalData != null && LastSceneLoader.GetSceneName(sceneId) != null &&
-            (sceneId < FreeScenesCount || generalData.ActivePlanet > sceneId);
+            (sceneId == 4
+                ? SaveSystem.HasPurchasedRobotPartsFactory
+                : sceneId < FreeScenesCount || generalData.ActivePlanet > sceneId);
     }
 
     public void LoadSceene(int sceneIndex)
@@ -242,6 +261,16 @@ public class LevelController : MonoBehaviour
         {
             ShowTip();
         }
+    }
+
+    public void LoadNewScene(int sceneID)
+    {
+        if (SceneUtility.GetScenePathByBuildIndex(sceneID).EndsWith("/PlanetLevel5.unity", StringComparison.Ordinal))
+        {
+            LoadSceene(4);
+            return;
+        }
+        SceneManager.LoadScene(sceneID);
     }
 
     public void PrepareGameData(GeneralGameData generalGameData, GameData gameData)
@@ -319,9 +348,7 @@ public class LevelController : MonoBehaviour
             return false;
         }
 
-        bool isUnlocked =
-            sceneIndex == 1 ||
-            generalData.ActivePlanet > sceneIndex;
+        bool isUnlocked = IsSceneUnlocked(sceneIndex, generalData);
 
         if (!isUnlocked)
             return false;

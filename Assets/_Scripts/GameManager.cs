@@ -90,6 +90,12 @@ public class GameManager : MonoBehaviour
     {
         IsPlanetDataRestored = false;
         _iapGameContextReady = false;
+        if (gameObject.scene.name == "PlanetLevel5" && !SaveSystem.HasPurchasedRobotPartsFactory)
+        {
+            Debug.LogWarning("[PlanetLevel5] RobotPartsFactory is required; returning to PlanetMeta.", this);
+            SceneManager.LoadScene("PlanetMeta");
+            return;
+        }
         _generalGameData = new GeneralGameData();
 
         _planetMode = _planetModeBehaviour as IPlanetMode;
@@ -114,9 +120,7 @@ public class GameManager : MonoBehaviour
 #if UNITY_EDITOR
             if (_planetMode is StandardPlanetMode)
             {
-                var catalog =
-                    UnityEditor.AssetDatabase.LoadAssetAtPath<OfflinePlanetCatalog>(
-                        "Assets/_Scripts/PassiveIncome/OfflinePlanetCatalog.asset");
+                var catalog = _offlinePlanetCatalog;
 
                 if (catalog == null)
                 {
@@ -693,9 +697,7 @@ public class GameManager : MonoBehaviour
                     return false;
                 }
 
-                bool isUnlocked =
-                    entry.SceneBuildIndex == 1 ||
-                    working.ActivePlanet > entry.SceneBuildIndex;
+                bool isUnlocked = LevelController.IsSceneUnlocked(entry.SceneBuildIndex, working);
 
                 if (!isUnlocked)
                     continue;
@@ -1044,6 +1046,31 @@ public class GameManager : MonoBehaviour
             LevelController.IsSceneUnlocked(sceneId, _generalGameData);
     }
 
+    internal bool PlanetLevel5IntroConfirmed =>
+        _planetMode is StandardPlanetMode mode && mode.PlanetLevel5IntroConfirmed;
+
+    internal bool TryConfirmPlanetLevel5Intro()
+    {
+        if (gameObject.scene.name != "PlanetLevel5" || !IsPlanetCompletionReady ||
+            SaveSystem.IsRecoveryRequired)
+            return false;
+
+        StandardPlanetMode mode = (StandardPlanetMode)_planetMode;
+        bool previous = mode.PlanetLevel5IntroConfirmed;
+        mode.PlanetLevel5IntroConfirmed = true;
+        try
+        {
+            SavePassiveIncomeReward();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            mode.PlanetLevel5IntroConfirmed = previous;
+            Debug.LogException(exception, this);
+            return false;
+        }
+    }
+
     internal bool TryConfirmPlanetCompletion()
     {
         if (!IsPlanetCompletionReady || _saveSystem == null || _generalGameData == null ||
@@ -1288,9 +1315,7 @@ public class GameManager : MonoBehaviour
 #if UNITY_EDITOR
     private void TestOfflinePlanetIncomes()
     {
-        var catalog =
-            UnityEditor.AssetDatabase.LoadAssetAtPath<OfflinePlanetCatalog>(
-                "Assets/_Scripts/PassiveIncome/OfflinePlanetCatalog.asset");
+        var catalog = _offlinePlanetCatalog;
 
         if (catalog == null || catalog.Planets == null ||
             catalog.Planets.Count == 0)

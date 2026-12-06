@@ -23,6 +23,7 @@ public class GameData
     public double BoosterMultiplier { get; set; }
     public bool IsBoosterPurchased { get; set; }
     public bool PlanetCompletionVideoConfirmed { get; set; }
+    public bool PlanetLevel5IntroConfirmed { get; set; }
 
     public List<UpgradeItemData> UpgradeItemDataList = new();
     public int IsManagerPurchased;
@@ -58,6 +59,7 @@ public class GameData
         IsManagerPurchased = data.IsManagerPurchased;
         IsBoosterPurchased = data.IsBoosterPurchased;
         PlanetCompletionVideoConfirmed = data.PlanetCompletionVideoConfirmed;
+        PlanetLevel5IntroConfirmed = data.PlanetLevel5IntroConfirmed;
         PassiveIncomeChestSpawnPointIndex = Mathf.Max(0, data.PassiveIncomeChestSpawnPointIndex);
         PassiveIncomeChestPrefabIndex = Mathf.Max(0, data.PassiveIncomeChestPrefabIndex);
 
@@ -78,6 +80,7 @@ public class GameData
             IsManagerPurchased = IsManagerPurchased,
             IsBoosterPurchased = IsBoosterPurchased,
             PlanetCompletionVideoConfirmed = PlanetCompletionVideoConfirmed,
+            PlanetLevel5IntroConfirmed = PlanetLevel5IntroConfirmed,
             PassiveIncomeChestSpawnPointIndex = PassiveIncomeChestSpawnPointIndex,
             PassiveIncomeChestPrefabIndex = PassiveIncomeChestPrefabIndex,
         });
@@ -97,6 +100,7 @@ public struct GameDataSave
     public int IsManagerPurchased;
     public bool IsBoosterPurchased;
     public bool PlanetCompletionVideoConfirmed;
+    public bool PlanetLevel5IntroConfirmed;
     public int PassiveIncomeChestSpawnPointIndex;
     public int PassiveIncomeChestPrefabIndex;
 }

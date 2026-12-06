@@ -1,19 +1,25 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using Google.Play.Review;
 using Firebase.Analytics;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+using System.Collections;
+using Google.Play.Review;
+#endif
 
 public class GoogleReviewManager : MonoBehaviour
 {
+#if UNITY_ANDROID && !UNITY_EDITOR
     private ReviewManager _reviewManager;
     private PlayReviewInfo _playReviewInfo;
+#endif
 
     private void OnEnable()
     {
         FirebaseAnalytics.LogEvent(name: "open_reviewWindow");
     }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
     IEnumerator RequestReviews()
     {
         _reviewManager = new ReviewManager();
@@ -37,9 +43,15 @@ public class GoogleReviewManager : MonoBehaviour
         }
     }
 
+#endif
+
     public void GetReviewOnGooglePlay()
     {
-        StartCoroutine(RequestReviews());     
+#if UNITY_ANDROID && !UNITY_EDITOR
+        StartCoroutine(RequestReviews());
         FirebaseAnalytics.LogEvent(name: "open_googleReview");
+#elif UNITY_IOS && !UNITY_EDITOR
+        UnityEngine.iOS.Device.RequestStoreReview();
+#endif
     }
 }

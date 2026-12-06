@@ -14,7 +14,10 @@ public class ProgressBar : MonoBehaviour
     private Image _progressBarImage;
 
     public void RunProgressBar(float delay)
-        =>StartCoroutine(MakeProgress(delay));
+    {
+        ResetProgress();
+        StartCoroutine(MakeProgress(delay));
+    }
 
     private IEnumerator MakeProgress(float delay)
     {

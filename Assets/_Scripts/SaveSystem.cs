@@ -74,6 +74,16 @@ public class SaveSystem : MonoBehaviour
         PlayerPrefs.GetInt(MetaPlanetTransitionCompletedKey, 0) == 1;
     internal const string CoinsBoosterPurchasedKey = "CoinsBoosterPurchased";
     internal static bool HasPurchasedCoinsBooster => PlayerPrefs.GetInt(CoinsBoosterPurchasedKey, 0) == 1;
+
+    // PlanetLevel4's serialized Creation order places RobotPartsFactory at index 11.
+    internal const int RobotPartsFactoryCreationIndex = 11;
+    internal static bool HasPurchasedRobotPartsFactory =>
+        TryReadPlanetSnapshot("SavelPlanetLevel4", out GameDataSave save, out _, out _, out _) &&
+        save.ItemCount.Count > RobotPartsFactoryCreationIndex &&
+        save.ItemCount[RobotPartsFactoryCreationIndex] > 0;
+
+    internal static bool HasPlanetLevel5Progress =>
+        TryReadPlanetSnapshot("SavelPlanetLevel5", out _, out _, out _, out _);
     internal const string NoAdsProductId = "com.planetclicker.noads";
     internal const string AdsRemovedKey = "adsRemoved";
     internal static bool HasRemovedAds => s_IapSaveFailed

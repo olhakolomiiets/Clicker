@@ -64,6 +64,12 @@ public class StandardPlanetMode : MonoBehaviour, IPlanetMode
         set => _gameData.PlanetCompletionVideoConfirmed = value;
     }
 
+    internal bool PlanetLevel5IntroConfirmed
+    {
+        get => _gameData != null && _gameData.PlanetLevel5IntroConfirmed;
+        set => _gameData.PlanetLevel5IntroConfirmed = value;
+    }
+
     public void ApplySavedIapMoney(double money)
     {
         _gameData.Money = money;
@@ -91,6 +97,7 @@ public class StandardPlanetMode : MonoBehaviour, IPlanetMode
         _gameUI.OnActivationPremium += _gameRules.HandlePremiumManager;
         _gameUI.OnPurchaseItemFirstTime += _gameRules.PurchaseItemFirstTime;
         _gameUI.OnManagerPurchased += _gameRules.HandleManagerPurchased;
+        _gameRules.OnItemFirstPurchaseConfirmed += SaveFactoryPurchase;
 
         _gameRules.OnModifyManagerAvailability += _gameUI.UpdateManagerAvailability;
         _gameRules.OnActivateItem += _gameUI.ActivateItem;
@@ -131,6 +138,16 @@ public class StandardPlanetMode : MonoBehaviour, IPlanetMode
         _rewardsManager.PrepareRewardData(_gameData.MoneyPerSec);
     }
 
+    private void SaveFactoryPurchase(int index)
+    {
+        if (gameObject.scene.name == "PlanetLevel4" && index == SaveSystem.RobotPartsFactoryCreationIndex &&
+            GameManager.TryGetSceneContext(out GameManager context) && context != null &&
+            context.TrySaveCurrentContext())
+        {
+            _gameRules.SendDataUpdate();
+        }
+    }
+
     public void AddPurchasedPack(double coins, double diamonds)
     {
         _gameRules.GetPurchasedProduct(coins, diamonds);
@@ -158,6 +175,7 @@ public class StandardPlanetMode : MonoBehaviour, IPlanetMode
 
     private void OnDestroy()
     {
+        _gameRules.OnItemFirstPurchaseConfirmed -= SaveFactoryPurchase;
         if (_rewardsManager != null)
         {
             _rewardsManager.OnEarningReward -= _gameRules.GetReward;

@@ -20,6 +20,8 @@ public class LastSceneLoader : MonoBehaviour
         int startupSceneId = SaveSystem.HasCompletedMetaPlanetTransition
             ? MetaPlanetTutorialController.GetStartupSceneId(savedSceneId)
             : 0;
+        if (startupSceneId == 4 && !SaveSystem.HasPurchasedRobotPartsFactory)
+            startupSceneId = 0;
         string sceneName = GetSceneName(startupSceneId);
 
         if (string.IsNullOrEmpty(sceneName) ||
@@ -53,6 +55,8 @@ public class LastSceneLoader : MonoBehaviour
                 return "PlanetLevel3";
             case 3:
                 return "PlanetLevel4";
+            case 4:
+                return "PlanetLevel5";
             default:
                 return null;
         }
@@ -76,6 +80,10 @@ public class LastSceneLoader : MonoBehaviour
 
             case "PlanetLevel4":
                 sceneId = 3;
+                return true;
+
+            case "PlanetLevel5":
+                sceneId = 4;
                 return true;
 
             default:

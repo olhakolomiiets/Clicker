@@ -22,7 +22,8 @@ public class PlanetObject : MonoBehaviour
         BigColorfulRay,
         ExplosionGhost,
         ExplosionGrenadeBlue,
-        BigTrailRay
+        BigTrailRay,
+        ColorfulRay2
     };
 
     public void MakeSFX()
@@ -65,6 +66,9 @@ public class PlanetObject : MonoBehaviour
                 break;
             case SFXType.BigTrailRay:
                 sfx = ObjectPooler.SharedInstance.GetPooledObject("VFX12");
+                break;
+            case SFXType.ColorfulRay2:
+                sfx = ObjectPooler.SharedInstance.GetPooledObject("VFX13");
                 break;
 
             default:

@@ -1,0 +1,827 @@
+{
+ "panel": {
+  "file": "sprites/panel.png",
+  "size_design_px": [
+   140,
+   152
+  ],
+  "border_LBRT_texture_px": [
+   84,
+   108,
+   84,
+   84
+  ],
+  "bottom_lip_px": 12,
+  "usage": "Фон окна (Sliced). Включает обводку, голубой ободок и нижний «борт» 12px."
+ },
+ "row": {
+  "file": "sprites/row.png",
+  "size_design_px": [
+   72,
+   72
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   48,
+   48,
+   48
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Строка списка / строка настроек."
+ },
+ "row_gold": {
+  "file": "sprites/row_gold.png",
+  "size_design_px": [
+   72,
+   72
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   48,
+   48,
+   48
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Строка лидерборда, место 1 (LB2)."
+ },
+ "row_silver": {
+  "file": "sprites/row_silver.png",
+  "size_design_px": [
+   72,
+   72
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   48,
+   48,
+   48
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Строка лидерборда, место 2 (LB2)."
+ },
+ "row_bronze": {
+  "file": "sprites/row_bronze.png",
+  "size_design_px": [
+   72,
+   72
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   48,
+   48,
+   48
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Строка лидерборда, место 3 (LB2)."
+ },
+ "row_own": {
+  "file": "sprites/row_own.png",
+  "size_design_px": [
+   72,
+   77
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   58,
+   48,
+   48
+  ],
+  "bottom_lip_px": 5,
+  "usage": "Закреплённая строка игрока (LB2)."
+ },
+ "plate": {
+  "file": "sprites/plate.png",
+  "size_design_px": [
+   80,
+   80
+  ],
+  "border_LBRT_texture_px": [
+   56,
+   56,
+   56,
+   56
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Плашка-блок (сумма, флаги, депозит, пассивный доход)."
+ },
+ "card": {
+  "file": "sprites/card.png",
+  "size_design_px": [
+   80,
+   120
+  ],
+  "border_LBRT_texture_px": [
+   56,
+   56,
+   56,
+   56
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Карточки обмена (баланс / алмазы)."
+ },
+ "field": {
+  "file": "sprites/field.png",
+  "size_design_px": [
+   64,
+   64
+  ],
+  "border_LBRT_texture_px": [
+   40,
+   40,
+   40,
+   40
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Поле суммы между − и +."
+ },
+ "dropdown": {
+  "file": "sprites/dropdown.png",
+  "size_design_px": [
+   72,
+   72
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   48,
+   48,
+   48
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Выпадающий список Option A."
+ },
+ "input_capsule": {
+  "file": "sprites/input_capsule.png",
+  "size_design_px": [
+   120,
+   56
+  ],
+  "border_LBRT_texture_px": [
+   56,
+   56,
+   56,
+   56
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Поле ввода кода (высота 56)."
+ },
+ "capsule_dark": {
+  "file": "sprites/capsule_dark.png",
+  "size_design_px": [
+   40,
+   40
+  ],
+  "border_LBRT_texture_px": [
+   40,
+   40,
+   40,
+   40
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Тёмная капсула: очки в лидерборде, строка курса, дорожка скролла, медаль без цвета (как круг)."
+ },
+ "capsule_white": {
+  "file": "sprites/capsule_white.png",
+  "size_design_px": [
+   40,
+   40
+  ],
+  "border_LBRT_texture_px": [
+   40,
+   40,
+   40,
+   40
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Белая капсула под тонировку (ручка скролла = #4CBCFF)."
+ },
+ "circle_white": {
+  "file": "sprites/circle_white.png",
+  "size_design_px": [
+   128,
+   128
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Маска для круглых аватаров (Mask) и круг под тонировку."
+ },
+ "mask_r18": {
+  "file": "sprites/mask_r18.png",
+  "size_design_px": [
+   128,
+   128
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Маска квадратного аватара LB3 (скругление 18 при размере 66 → в спрайте 128 пропорционально)."
+ },
+ "mask_r29": {
+  "file": "sprites/mask_r29.png",
+  "size_design_px": [
+   128,
+   128
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Маска картинки апгрейда 220×220 (скругление 29)."
+ },
+ "pip_on": {
+  "file": "sprites/pip_on.png",
+  "size_design_px": [
+   60,
+   18
+  ],
+  "border_LBRT_texture_px": [
+   18,
+   18,
+   18,
+   18
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Деление уровня — заполнено."
+ },
+ "pip_off": {
+  "file": "sprites/pip_off.png",
+  "size_design_px": [
+   60,
+   18
+  ],
+  "border_LBRT_texture_px": [
+   18,
+   18,
+   18,
+   18
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Деление уровня — пусто."
+ },
+ "flag_select": {
+  "file": "sprites/flag_select.png",
+  "size_design_px": [
+   100,
+   74
+  ],
+  "border_LBRT_texture_px": [
+   40,
+   40,
+   40,
+   40
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Рамка выбранного языка."
+ },
+ "tag_orange": {
+  "file": "sprites/tag_orange.png",
+  "size_design_px": [
+   60,
+   40
+  ],
+  "border_LBRT_texture_px": [
+   32,
+   40,
+   32,
+   32
+  ],
+  "bottom_lip_px": 4,
+  "usage": "Ярлык AD / 10💎 на кнопках Time Away."
+ },
+ "imgframe": {
+  "file": "sprites/imgframe.png",
+  "size_design_px": [
+   230,
+   237
+  ],
+  "border_LBRT_texture_px": [
+   80,
+   94,
+   80,
+   80
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Рамка картинки апгрейда (поверх картинки 220×220)."
+ },
+ "btn_gold_r16": {
+  "file": "sprites/btn_gold_r16.png",
+  "size_design_px": [
+   56,
+   63
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   58,
+   44,
+   44
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка gold, скругление 16."
+ },
+ "btn_gold_r18": {
+  "file": "sprites/btn_gold_r18.png",
+  "size_design_px": [
+   60,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   62,
+   48,
+   48
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка gold, скругление 18."
+ },
+ "btn_gold_r24": {
+  "file": "sprites/btn_gold_r24.png",
+  "size_design_px": [
+   72,
+   79
+  ],
+  "border_LBRT_texture_px": [
+   60,
+   74,
+   60,
+   60
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка gold, скругление 24."
+ },
+ "btn_gold_r28": {
+  "file": "sprites/btn_gold_r28.png",
+  "size_design_px": [
+   80,
+   87
+  ],
+  "border_LBRT_texture_px": [
+   68,
+   82,
+   68,
+   68
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка gold, скругление 28."
+ },
+ "btn_blue_r16": {
+  "file": "sprites/btn_blue_r16.png",
+  "size_design_px": [
+   56,
+   63
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   58,
+   44,
+   44
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка blue, скругление 16."
+ },
+ "btn_blue_r18": {
+  "file": "sprites/btn_blue_r18.png",
+  "size_design_px": [
+   60,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   62,
+   48,
+   48
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка blue, скругление 18."
+ },
+ "btn_blue_r24": {
+  "file": "sprites/btn_blue_r24.png",
+  "size_design_px": [
+   72,
+   79
+  ],
+  "border_LBRT_texture_px": [
+   60,
+   74,
+   60,
+   60
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка blue, скругление 24."
+ },
+ "btn_blue_r28": {
+  "file": "sprites/btn_blue_r28.png",
+  "size_design_px": [
+   80,
+   87
+  ],
+  "border_LBRT_texture_px": [
+   68,
+   82,
+   68,
+   68
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка blue, скругление 28."
+ },
+ "btn_red_r16": {
+  "file": "sprites/btn_red_r16.png",
+  "size_design_px": [
+   56,
+   63
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   58,
+   44,
+   44
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка red, скругление 16."
+ },
+ "btn_red_r18": {
+  "file": "sprites/btn_red_r18.png",
+  "size_design_px": [
+   60,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   62,
+   48,
+   48
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка red, скругление 18."
+ },
+ "btn_red_r24": {
+  "file": "sprites/btn_red_r24.png",
+  "size_design_px": [
+   72,
+   79
+  ],
+  "border_LBRT_texture_px": [
+   60,
+   74,
+   60,
+   60
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка red, скругление 24."
+ },
+ "btn_red_r28": {
+  "file": "sprites/btn_red_r28.png",
+  "size_design_px": [
+   80,
+   87
+  ],
+  "border_LBRT_texture_px": [
+   68,
+   82,
+   68,
+   68
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка red, скругление 28."
+ },
+ "btn_grey_r16": {
+  "file": "sprites/btn_grey_r16.png",
+  "size_design_px": [
+   56,
+   63
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   58,
+   44,
+   44
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка grey, скругление 16."
+ },
+ "btn_grey_r18": {
+  "file": "sprites/btn_grey_r18.png",
+  "size_design_px": [
+   60,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   48,
+   62,
+   48,
+   48
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка grey, скругление 18."
+ },
+ "btn_grey_r24": {
+  "file": "sprites/btn_grey_r24.png",
+  "size_design_px": [
+   72,
+   79
+  ],
+  "border_LBRT_texture_px": [
+   60,
+   74,
+   60,
+   60
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка grey, скругление 24."
+ },
+ "btn_grey_r28": {
+  "file": "sprites/btn_grey_r28.png",
+  "size_design_px": [
+   80,
+   87
+  ],
+  "border_LBRT_texture_px": [
+   68,
+   82,
+   68,
+   68
+  ],
+  "bottom_lip_px": 7,
+  "usage": "Кнопка grey, скругление 28."
+ },
+ "gloss_r16": {
+  "file": "sprites/gloss_r16.png",
+  "size_design_px": [
+   42,
+   24
+  ],
+  "border_LBRT_texture_px": [
+   26,
+   10,
+   26,
+   22
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Блик кнопки r16: белый, Image alpha 0.30, отступ 9px слева/справа и 4px сверху, высота 42% кнопки."
+ },
+ "gloss_r18": {
+  "file": "sprites/gloss_r18.png",
+  "size_design_px": [
+   46,
+   27
+  ],
+  "border_LBRT_texture_px": [
+   30,
+   12,
+   30,
+   26
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Блик кнопки r18: белый, Image alpha 0.30, отступ 9px слева/справа и 4px сверху, высота 42% кнопки."
+ },
+ "gloss_r24": {
+  "file": "sprites/gloss_r24.png",
+  "size_design_px": [
+   58,
+   36
+  ],
+  "border_LBRT_texture_px": [
+   42,
+   18,
+   42,
+   38
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Блик кнопки r24: белый, Image alpha 0.30, отступ 9px слева/справа и 4px сверху, высота 42% кнопки."
+ },
+ "gloss_r28": {
+  "file": "sprites/gloss_r28.png",
+  "size_design_px": [
+   66,
+   42
+  ],
+  "border_LBRT_texture_px": [
+   50,
+   22,
+   50,
+   46
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Блик кнопки r28: белый, Image alpha 0.30, отступ 9px слева/справа и 4px сверху, высота 42% кнопки."
+ },
+ "medal_gold": {
+  "file": "sprites/medal_gold.png",
+  "size_design_px": [
+   64,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 3,
+  "usage": "Медаль gold (число сверху TMP)."
+ },
+ "podium_gold": {
+  "file": "sprites/podium_gold.png",
+  "size_design_px": [
+   80,
+   80
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   8,
+   44,
+   44
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Пьедестал gold (LB1)."
+ },
+ "ring_gold": {
+  "file": "sprites/ring_gold.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Кольцо круглого аватара, gold."
+ },
+ "ring_sq_gold": {
+  "file": "sprites/ring_sq_gold.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Рамка квадратного аватара LB3, gold."
+ },
+ "medal_silver": {
+  "file": "sprites/medal_silver.png",
+  "size_design_px": [
+   64,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 3,
+  "usage": "Медаль silver (число сверху TMP)."
+ },
+ "podium_silver": {
+  "file": "sprites/podium_silver.png",
+  "size_design_px": [
+   80,
+   80
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   8,
+   44,
+   44
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Пьедестал silver (LB1)."
+ },
+ "ring_silver": {
+  "file": "sprites/ring_silver.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Кольцо круглого аватара, silver."
+ },
+ "ring_sq_silver": {
+  "file": "sprites/ring_sq_silver.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Рамка квадратного аватара LB3, silver."
+ },
+ "medal_bronze": {
+  "file": "sprites/medal_bronze.png",
+  "size_design_px": [
+   64,
+   67
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 3,
+  "usage": "Медаль bronze (число сверху TMP)."
+ },
+ "podium_bronze": {
+  "file": "sprites/podium_bronze.png",
+  "size_design_px": [
+   80,
+   80
+  ],
+  "border_LBRT_texture_px": [
+   44,
+   8,
+   44,
+   44
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Пьедестал bronze (LB1)."
+ },
+ "ring_bronze": {
+  "file": "sprites/ring_bronze.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Кольцо круглого аватара, bronze."
+ },
+ "ring_sq_bronze": {
+  "file": "sprites/ring_sq_bronze.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Рамка квадратного аватара LB3, bronze."
+ },
+ "ring_blue": {
+  "file": "sprites/ring_blue.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Кольцо обычного аватара (места 4+)."
+ },
+ "ring_sq_blue": {
+  "file": "sprites/ring_sq_blue.png",
+  "size_design_px": [
+   138,
+   138
+  ],
+  "border_LBRT_texture_px": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "bottom_lip_px": 0,
+  "usage": "Рамка квадратного аватара LB3, места 4+."
+ }
+}

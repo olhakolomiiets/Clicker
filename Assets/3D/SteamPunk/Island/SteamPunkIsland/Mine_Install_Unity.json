@@ -1,0 +1,126 @@
+{
+ "mine_fbx": "C:/BlenderProjects/SteamPunkBuildings/Final_Unity/FBX/11_Mine_Entrance.fbx (unchanged)",
+ "island_blend": "Final_Unity/PurpleCanyonPlateauIsland_Final.blend (approved art version MineCave_R03 + technical cleanup)",
+ "parent": "island root object 'PurpleCanyonPlateauIsland' (identity transform in Blender, origin = island origin)",
+ "blender_island_space": {
+  "location": [
+   -0.292216,
+   0.167932,
+   0.046937
+  ],
+  "rotation_euler_xyz_deg": [
+   0.0,
+   0.0,
+   6.0
+  ],
+  "scale": [
+   0.0125,
+   0.0125,
+   0.0125
+  ],
+  "matrix_world": [
+   [
+    0.01243152,
+    -0.00130661,
+    0.0,
+    -0.29221591
+   ],
+   [
+    0.00130661,
+    0.01243152,
+    0.0,
+    0.16793235
+   ],
+   [
+    0.0,
+    0.0,
+    0.0125,
+    0.0469375
+   ],
+   [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ },
+ "unity_local_transform": {
+  "note": "mine prefab as a child of the island prefab root; both FBX imported with the series profile (Y-up, forward -Z) and Bake Axis Conversion ON. Unity = (-Bx, Bz, -By); Blender +Z yaw -> Unity -Y yaw",
+  "localPosition": [
+   0.292216,
+   0.046937,
+   -0.167932
+  ],
+  "localEulerAngles": [
+   0.0,
+   -6.0,
+   0.0
+  ],
+  "localScale": [
+   0.0125,
+   0.0125,
+   0.0125
+  ]
+ },
+ "scale_note": "1 mine metre = 0.0125 island units (1:80). If the island prefab is scaled by k in the scene, the mine inherits it as a child (world scale 0.0125*k).",
+ "alignment": {
+  "rock_face_plane_mine_local_y": -1.9,
+  "mine_floor_mine_local_z": 0.245,
+  "island_terrace_z": 0.05,
+  "mine_axis_island_x": -0.29,
+  "rock_face_island_y_on_axis": 0.138
+ },
+ "cave": {
+  "rock_mine_overlaps": 0,
+  "floor": "existing Ground at z 0.050 (flat, unchanged); rails and sleepers rest on it",
+  "depth_from_portal_back_mine_m": 6.82,
+  "mine_tunnel_length_from_portal_back_m": 6.09,
+  "rails_end_from_portal_back_m": 6.4,
+  "min_clearance_mine_m": {
+   "Mine_Vegetation": 1.035,
+   "Mine_Tunnel": 0.205,
+   "Mine_Sleepers": 1.039,
+   "Mine_Rail_Right": 0.23,
+   "Mine_Rail_Left": 0.23,
+   "Mine_Lanterns": 0.807,
+   "Mine_Gear": 0.581,
+   "Mine_Entrance": 0.005,
+   "Mine_Crystals": 0.149
+  }
+ },
+ "disabled_in_install": [
+  "Mine_Rocks (92 outer rocks, objects Mine_Rock_*)",
+  "Mine_Ground (pad)",
+  "Mine_Cutter (technical, not used: the cave is already cut in the island mesh)"
+ ],
+ "version": "FINAL (approved MineCave_R03). Mine transform identical to R02/R03.",
+ "island_fbx": "Final_Unity/PurpleCanyonPlateauIsland_Final.fbx",
+ "fbx_profile": {
+  "source": "SteamPunkBuildings/Final_Unity/Technical/FBX_Export_Profile.json (same profile for island and mine)",
+  "axis_forward": "-Z",
+  "axis_up": "Y",
+  "apply_unit_scale": true,
+  "apply_scale_options": "FBX_SCALE_ALL",
+  "global_scale": 1.0,
+  "bake_space_transform": false,
+  "island_only_differences": {
+   "use_triangles": true,
+   "colors_type": "LINEAR"
+  },
+  "unity_import": "both models: Scale Factor 1, Convert Units ON, Bake Axis Conversion ON"
+ },
+ "verification": {
+  "method": "mine FBX re-imported into the re-imported island FBX, parented to root 'PurpleCanyonPlateauIsland' with blender_island_space values, compared with the approved installation in MineCave_R03/Work/cave_R03_with_temp_mine.blend",
+  "objects_compared": 9,
+  "max_deviation_island_units": 5.4e-07,
+  "max_deviation_mine_m": 4e-05,
+  "island_root_after_reimport": "location (0,0,0), rotation (0,0,0), scale 1 -> localPosition equals island space",
+  "axis_mapping_check": "Unity = (-Bx, Bz, -By): (-(-0.292216), 0.046937, -(0.167932)) = (0.292216, 0.046937, -0.167932); Blender +6 deg about Z -> Unity -6 deg about Y (handedness flip)",
+  "status": "OK"
+ },
+ "unity_children_to_disable": [
+  "Mine_Rock_01 .. Mine_Rock_92",
+  "Mine_Ground"
+ ]
+}

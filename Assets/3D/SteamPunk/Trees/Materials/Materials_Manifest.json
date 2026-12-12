@@ -1,0 +1,343 @@
+{
+ "shader": "Universal Render Pipeline/Lit",
+ "textures": {
+  "T_SP_Trees_BaseColor.png": {
+   "size": 256,
+   "sRGB": true,
+   "alpha": "glass opacity (only read by MAT_SP_Trees_Glass)",
+   "import": {
+    "sRGB": true,
+    "alphaIsTransparency": false,
+    "mipmaps": false,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "compression": "None"
+   }
+  },
+  "T_SP_Trees_MetallicSmoothness.png": {
+   "size": 256,
+   "sRGB": false,
+   "R": "metallic",
+   "A": "smoothness",
+   "import": {
+    "sRGB": false,
+    "mipmaps": false,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "compression": "None"
+   }
+  },
+  "T_SP_Trees_Emission.png": {
+   "size": 256,
+   "sRGB": true,
+   "import": {
+    "sRGB": true,
+    "mipmaps": false,
+    "filter": "Point",
+    "wrap": "Clamp",
+    "compression": "None"
+   }
+  }
+ },
+ "atlas_layout": {
+  "grid": "16x16 tiles of 16 px",
+  "uv_rule": "each face collapsed to its tile centre (8 px padding on every side)",
+  "tiles_used": 120,
+  "tiles_free": 136,
+  "append_only_registry": "Work/palette_slots.json"
+ },
+ "materials": {
+  "MAT_SP_Trees_Lit": {
+   "surface": "Opaque",
+   "workflow": "Metallic",
+   "base_map": "T_SP_Trees_BaseColor",
+   "base_color": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "metallic_map": "T_SP_Trees_MetallicSmoothness",
+   "smoothness_source": "Metallic Alpha",
+   "smoothness_scale": 1.0,
+   "emission": true,
+   "emission_map": "T_SP_Trees_Emission",
+   "emission_color_hdr": [
+    1.6,
+    1.6,
+    1.6
+   ],
+   "normal_map": null,
+   "gpu_instancing": true,
+   "render_face": "Front"
+  },
+  "MAT_SP_Trees_Glass": {
+   "surface": "Transparent",
+   "blend": "Alpha",
+   "render_face": "Front",
+   "cast_shadows": false,
+   "zwrite": false,
+   "base_map": "T_SP_Trees_BaseColor (alpha = opacity)",
+   "base_color": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "metallic": 0.0,
+   "smoothness": 0.92,
+   "emission": true,
+   "emission_map": "T_SP_Trees_Emission",
+   "emission_color_hdr": [
+    1.2,
+    1.2,
+    1.2
+   ],
+   "gpu_instancing": true
+  }
+ },
+ "vertex_colors": "not used (URP Lit ignores them)",
+ "models": {
+  "SP_Tree_01_CrystallinePurple": {
+   "fbx": "FBX/SP_Tree_01_CrystallinePurple.fbx",
+   "blend": "Blender/SP_Tree_01_CrystallinePurple.blend",
+   "meshes": {
+    "SP_Tree_01_CrystallinePurple_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {}
+  },
+  "SP_Tree_02_IndustrialCloud": {
+   "fbx": "FBX/SP_Tree_02_IndustrialCloud.fbx",
+   "blend": "Blender/SP_Tree_02_IndustrialCloud.blend",
+   "meshes": {
+    "SP_Tree_02_IndustrialCloud_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {}
+  },
+  "SP_Tree_03_AlienTrumpet": {
+   "fbx": "FBX/SP_Tree_03_AlienTrumpet.fbx",
+   "blend": "Blender/SP_Tree_03_AlienTrumpet.blend",
+   "meshes": {
+    "SP_Tree_03_AlienTrumpet_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {}
+  },
+  "SP_Tree_04_MechanicalCactus": {
+   "fbx": "FBX/SP_Tree_04_MechanicalCactus.fbx",
+   "blend": "Blender/SP_Tree_04_MechanicalCactus.blend",
+   "meshes": {
+    "SP_Tree_04_MechanicalCactus_Static": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_04_MechanicalCactus_Valve_L": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_04_MechanicalCactus_Valve_R": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {
+    "SP_Tree_04_MechanicalCactus_Valve_L": {
+     "pivot_world_blender": [
+      -0.5494,
+      -0.1649,
+      1.2489
+     ],
+     "motion": "spin_Z"
+    },
+    "SP_Tree_04_MechanicalCactus_Valve_R": {
+     "pivot_world_blender": [
+      0.5393,
+      -0.1841,
+      0.995
+     ],
+     "motion": "spin_Z"
+    }
+   }
+  },
+  "SP_Tree_05_NeonGlassOrb": {
+   "fbx": "FBX/SP_Tree_05_NeonGlassOrb.fbx",
+   "blend": "Blender/SP_Tree_05_NeonGlassOrb.blend",
+   "meshes": {
+    "SP_Tree_05_NeonGlassOrb_Static": [
+     "MAT_SP_Trees_Lit",
+     "MAT_SP_Trees_Glass"
+    ]
+   },
+   "movable_parts": {}
+  },
+  "SP_Tree_06_MushroomGlow": {
+   "fbx": "FBX/SP_Tree_06_MushroomGlow.fbx",
+   "blend": "Blender/SP_Tree_06_MushroomGlow.blend",
+   "meshes": {
+    "SP_Tree_06_MushroomGlow_Lantern_L": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_06_MushroomGlow_Lantern_R": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_06_MushroomGlow_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {
+    "SP_Tree_06_MushroomGlow_Lantern_L": {
+     "pivot_world_blender": [
+      -0.5413,
+      0.0751,
+      1.5383
+     ],
+     "motion": "hang"
+    },
+    "SP_Tree_06_MushroomGlow_Lantern_R": {
+     "pivot_world_blender": [
+      0.5648,
+      -0.0349,
+      1.3573
+     ],
+     "motion": "hang"
+    }
+   }
+  },
+  "SP_Tree_07_ChomperGauge": {
+   "fbx": "FBX/SP_Tree_07_ChomperGauge.fbx",
+   "blend": "Blender/SP_Tree_07_ChomperGauge.blend",
+   "meshes": {
+    "SP_Tree_07_ChomperGauge_Gear": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_07_ChomperGauge_Jaw": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_07_ChomperGauge_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {
+    "SP_Tree_07_ChomperGauge_Gear": {
+     "pivot_world_blender": [
+      0.3402,
+      -0.22,
+      0.3151
+     ],
+     "motion": "spin_Z"
+    },
+    "SP_Tree_07_ChomperGauge_Jaw": {
+     "pivot_world_blender": [
+      0.1584,
+      -0.0554,
+      1.8647
+     ],
+     "motion": "hinge_Y"
+    }
+   }
+  },
+  "SP_Tree_08_Glowbulb": {
+   "fbx": "FBX/SP_Tree_08_Glowbulb.fbx",
+   "blend": "Blender/SP_Tree_08_Glowbulb.blend",
+   "meshes": {
+    "SP_Tree_08_Glowbulb_Static": [
+     "MAT_SP_Trees_Lit",
+     "MAT_SP_Trees_Glass"
+    ],
+    "SP_Tree_08_Glowbulb_Valve": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {
+    "SP_Tree_08_Glowbulb_Valve": {
+     "pivot_world_blender": [
+      -0.3445,
+      -0.12,
+      1.0445
+     ],
+     "motion": "spin_Z"
+    }
+   }
+  },
+  "SP_Tree_09_GoldenCanopy": {
+   "fbx": "FBX/SP_Tree_09_GoldenCanopy.fbx",
+   "blend": "Blender/SP_Tree_09_GoldenCanopy.blend",
+   "meshes": {
+    "SP_Tree_09_GoldenCanopy_Gear_Bottom": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_09_GoldenCanopy_Gear_Mid": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_09_GoldenCanopy_Gear_Top": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_09_GoldenCanopy_Lantern_L": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_09_GoldenCanopy_Lantern_R": [
+     "MAT_SP_Trees_Lit"
+    ],
+    "SP_Tree_09_GoldenCanopy_Static": [
+     "MAT_SP_Trees_Lit"
+    ]
+   },
+   "movable_parts": {
+    "SP_Tree_09_GoldenCanopy_Gear_Bottom": {
+     "pivot_world_blender": [
+      0.1242,
+      -0.38,
+      0.9353
+     ],
+     "motion": "spin_Z"
+    },
+    "SP_Tree_09_GoldenCanopy_Gear_Mid": {
+     "pivot_world_blender": [
+      -0.1877,
+      -0.28,
+      1.4219
+     ],
+     "motion": "spin_Z"
+    },
+    "SP_Tree_09_GoldenCanopy_Gear_Top": {
+     "pivot_world_blender": [
+      0.0,
+      -0.2,
+      2.717
+     ],
+     "motion": "spin_Z"
+    },
+    "SP_Tree_09_GoldenCanopy_Lantern_L": {
+     "pivot_world_blender": [
+      -0.8501,
+      -0.6,
+      1.9492
+     ],
+     "motion": "hang"
+    },
+    "SP_Tree_09_GoldenCanopy_Lantern_R": {
+     "pivot_world_blender": [
+      0.6762,
+      0.65,
+      1.3935
+     ],
+     "motion": "hang"
+    }
+   }
+  },
+  "SP_Tree_10_PurpleLanterns": {
+   "fbx": "FBX/SP_Tree_10_PurpleLanterns.fbx",
+   "blend": "Blender/SP_Tree_10_PurpleLanterns.blend",
+   "meshes": {
+    "SP_Tree_10_PurpleLanterns_Static": [
+     "MAT_SP_Trees_Lit",
+     "MAT_SP_Trees_Glass"
+    ]
+   },
+   "movable_parts": {}
+  }
+ },
+ "fbx_profile": "same as SteamPunkBuildings/Final_Unity/Technical/FBX_Export_Profile.json (axis_forward -Z, axis_up Y, FBX_SCALE_ALL, apply_unit_scale, no bake_space_transform)"
+}

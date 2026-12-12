@@ -1,0 +1,35 @@
+{
+ "island": "PurpleCanyonPlateauIsland_Final (approved MineCave_R03)",
+ "render_pipeline": "Universal Render Pipeline (URP 14+, Unity 2022.3 LTS / Unity 6)",
+ "shader": "SteamPunk/IslandRock (Materials/Unity/SP_IslandRock.shader)",
+ "setup_script": "Materials/Unity/Editor/SP_IslandSetup.cs -> menu Tools/SteamPunk/Setup Island (URP)",
+ "color_space_note": "All tint/colour parameters are LINEAR values copied from the Blender node trees; set as Vector properties (no sRGB conversion). Project Color Space: Linear.",
+ "shading_formula": {
+  "top": "TopBase * TopTint",
+  "wall": "lerp(WallBase, WallFlattenColor, WallFlatten) * WallTint",
+  "slope_t": "saturate((normalWS.y - SlopeMin) / (SlopeMax - SlopeMin))  (Blender: Map Range on Geometry Normal Z)",
+  "albedo": "lerp(wall, top, t) * vertexColor(Col) * BrightScale",
+  "roughness": "lerp(WallRoughness, TopRoughness, t); smoothness = 1 - roughness",
+  "normal": "lerp(WallNormal, TopNormal, t), NormalScale 0.4 (Blender Bump strength 0.6, distance 0.002 -> library normal maps scaled)",
+  "specular": "metallic 0, specular F0 0.02 (Blender Specular IOR Level 0.25)"
+ },
+ "textures": {
+  "T3_Top_BaseColor":  {"file": "Textures/T3_Top_BaseColor.png",  "size": [1024,1024], "sRGB": true,  "type": "Default",   "wrap": "Repeat", "used_by": ["MAT_Ground","MAT_Mountain"]},
+  "T3_Top_Normal":     {"file": "Textures/T3_Top_Normal.png",     "size": [1024,1024], "sRGB": false, "type": "NormalMap", "convention": "tangent space OpenGL (+Y), verified against T3_Top_Height", "wrap": "Repeat", "used_by": ["MAT_Ground","MAT_Mountain"]},
+  "T3_Top_Roughness":  {"file": "Textures/T3_Top_Roughness.png",  "size": [1024,1024], "sRGB": false, "type": "Default", "channel": "R = roughness", "wrap": "Repeat", "used_by": ["MAT_Ground","MAT_Mountain"]},
+  "T3_Wall_BaseColor": {"file": "Textures/T3_Wall_BaseColor.png", "size": [1024,1024], "sRGB": true,  "type": "Default",   "wrap": "Repeat", "used_by": ["MAT_Rocks","MAT_Bottom","MAT_Mountain"]},
+  "T3_Wall_Normal":    {"file": "Textures/T3_Wall_Normal.png",    "size": [1024,1024], "sRGB": false, "type": "NormalMap", "convention": "tangent space OpenGL (+Y), verified against T3_Wall_Height", "wrap": "Repeat", "used_by": ["MAT_Rocks","MAT_Bottom","MAT_Mountain"]},
+  "T3_Wall_Roughness": {"file": "Textures/T3_Wall_Roughness.png", "size": [1024,1024], "sRGB": false, "type": "Default", "channel": "R = roughness", "wrap": "Repeat", "used_by": ["MAT_Rocks","MAT_Bottom","MAT_Mountain"]},
+  "T3_Top_Height":     {"file": "Textures/T3_Top_Height.png",     "size": [1024,1024], "sRGB": false, "note": "Blender bump source only; not needed in Unity (normal map used)"},
+  "T3_Wall_Height":    {"file": "Textures/T3_Wall_Height.png",    "size": [1024,1024], "sRGB": false, "note": "Blender bump source only; not needed in Unity (normal map used)"}
+ },
+ "textures_note": "Library copied byte-identical from SampleRefinement/Textures_R03 (no re-encoding, no duplicates). Unity uses 6 maps; the 2 height maps serve the .blend only.",
+ "materials": {
+  "MAT_Ground":   {"mesh": "Ground",   "top": true,  "wall": false, "SlopeMin": -2.0, "SlopeMax": -1.0, "TopTint": [1.0,0.52,0.8], "BrightScale": 1.25, "UseVertexColor": 1, "NormalScale": 0.4, "Specular": 0.02},
+  "MAT_Rocks":    {"mesh": "Rocks",    "top": false, "wall": true,  "SlopeMin": 2.0,  "SlopeMax": 3.0,  "WallTint": [0.58,0.32,0.46], "WallFlattenColor": [0.575,0.266,0.567], "WallFlatten": 0.35, "BrightScale": 1.25, "UseVertexColor": 1, "NormalScale": 0.4, "Specular": 0.02},
+  "MAT_Bottom":   {"mesh": "Bottom",   "top": false, "wall": true,  "SlopeMin": 2.0,  "SlopeMax": 3.0,  "WallTint": [0.58,0.32,0.46], "WallFlattenColor": [0.575,0.266,0.567], "WallFlatten": 0.35, "BrightScale": 1.25, "UseVertexColor": 1, "NormalScale": 0.4, "Specular": 0.02},
+  "MAT_Mountain": {"mesh": "Mountain", "top": true,  "wall": true,  "SlopeMin": 0.55, "SlopeMax": 0.8,  "TopTint": [1.0,0.52,0.8], "WallTint": [0.58,0.32,0.46], "WallFlattenColor": [0.575,0.266,0.567], "WallFlatten": 0.35, "BrightScale": 1.25, "UseVertexColor": 1, "NormalScale": 0.4, "Specular": 0.02}
+ },
+ "vertex_colors": "attribute 'Col' (face corner) exported to FBX as LINEAR -> Unity mesh colors, multiplied in the shader",
+ "uv": "single channel UVMap (UV0), tiling ~5 per island unit, Repeat wrap"
+}

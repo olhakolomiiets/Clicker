@@ -182,6 +182,72 @@ public class MetaPlanetMode : MonoBehaviour, IPlanetMode
         return true;
     }
 
+    public int GetMaxCurrencyExchangeDiamonds(
+        MetaPlanetCurrencyExchange.ExchangeQuote quote,
+        double planetMoney,
+        out string error)
+    {
+        error = null;
+
+        if (!IsCurrencyExchangeReady || _generalGameData == null)
+        {
+            error = "Currency exchange is not ready.";
+            return 0;
+        }
+
+        double price = quote.pricePerDiamond;
+        if (!IsFinite(planetMoney) || planetMoney < 0d ||
+            !IsFinite(price) || price <= 0d)
+        {
+            error = "Invalid exchange cost.";
+            return 0;
+        }
+
+        long low = 0;
+        long high = int.MaxValue;
+
+        while (low < high)
+        {
+            long middle = (low + high + 1) / 2;
+            double cost = Math.Ceiling(price * middle);
+
+            if (IsFinite(cost) && cost > 0d && cost <= planetMoney)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        int amount = (int)low;
+        if (amount == 0)
+            return 0;
+
+        double maximumCost = Math.Ceiling(price * amount);
+        if (!CanRepresentCurrencyExchange(planetMoney, maximumCost, amount))
+        {
+            error = "Currency balances cannot represent this exchange.";
+            return 0;
+        }
+
+        return amount;
+    }
+
+    public bool CanRepresentCurrencyExchange(double planetMoney, double cost, int diamonds)
+    {
+        if (_generalGameData == null)
+            return false;
+
+        double currentDiamonds = _generalGameData.Diamonds;
+        double updatedMoney = planetMoney - cost;
+        double updatedDiamonds = currentDiamonds + diamonds;
+
+        return diamonds > 0 &&
+               IsFinite(cost) && cost > 0d &&
+               IsFinite(planetMoney) && planetMoney >= cost &&
+               IsFinite(updatedMoney) && updatedMoney >= 0d && updatedMoney < planetMoney &&
+               IsFinite(currentDiamonds) && currentDiamonds >= 0d &&
+               IsFinite(updatedDiamonds) && updatedDiamonds > currentDiamonds;
+    }
+
 
     private bool TryReadExchangePlanet(
         int planetId,

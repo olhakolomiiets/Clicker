@@ -11,7 +11,7 @@ public class MetaPlanetMaterialController : MonoBehaviour
 
     [SerializeField] private MetaGameRules _metaGameRules;
     [SerializeField] private GameManager _gameManager;
-    private const int DefaultMaterialIndex = 3; // Mat4
+    private const int DefaultMaterialIndex = 7; // Mat4
 
     [Header("Targets")]
     [SerializeField] private List<MeshRenderer> largeRenderers = new();

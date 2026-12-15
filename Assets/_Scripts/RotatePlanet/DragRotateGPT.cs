@@ -64,7 +64,8 @@ public class DragRotateGPT : MonoBehaviour
         if (_tutorialOverlay == null && MessageManager.Instance != null)
             _tutorialOverlay = MessageManager.Instance.GetComponentInChildren<TutorialInteractionOverlay>(true);
 
-        if (_tutorialOverlay != null && _tutorialOverlay.IsBlockingMetaPlanetInput)
+        if (PlanetInputBlocker.HasActiveBlockers ||
+            (_tutorialOverlay != null && _tutorialOverlay.IsBlockingMetaPlanetInput))
         {
             isDragging = false;
             currentDragRotationSpeed = 0f;

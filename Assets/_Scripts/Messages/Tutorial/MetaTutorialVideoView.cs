@@ -81,7 +81,7 @@ namespace PlanetBuilder.Messages.Tutorial
         {
             CacheInspectorVideoClip();
             Show(_inspectorVideoClip, "MetaPlanetTutorial.FirstOrder",
-                canSkip, onVideoCompleted, onCompleted);
+                canSkip, onVideoCompleted, onCompleted, loopUntilConfirmed: true);
         }
 
         public void Show(
@@ -162,6 +162,12 @@ namespace PlanetBuilder.Messages.Tutorial
             {
                 dialogManager.ShowNext();
             }
+        }
+
+        internal void StopPlayback()
+        {
+            if (_videoPlayer != null)
+                _videoPlayer.Stop();
         }
 
         public void SetDialogCompleted()

@@ -56,11 +56,31 @@ namespace GoldCards.UI
         [SerializeField] private string rankFormat = "{0}.";
         [SerializeField] private TMP_Text nameText;
         [SerializeField] private TMP_Text scoreText;
+        [Tooltip("Additional prepared score text layers, such as ScoreText/Fill.")]
+        [SerializeField] private TMP_Text[] scoreTextLayers;
         [SerializeField] private bool groupScoreDigits = true;
 
         public int Rank { get; private set; }
 
         public void Set(LeaderboardEntry entry) => Set(entry.rank, entry.name, entry.score, entry.avatar);
+
+        public void Set(int rank, string playerName, double score, Sprite avatarSprite)
+        {
+            Set(rank, playerName, 0L, avatarSprite);
+            SetScoreText(groupScoreDigits ? GoldCardsFormat.Number(score) : score.ToString());
+        }
+
+        public void SetIdentity(string playerName, Sprite avatarSprite)
+        {
+            if (nameText != null) nameText.text = playerName;
+            if (avatar != null) avatar.sprite = avatarSprite;
+        }
+
+        public void SetUnknownRank(string text)
+        {
+            if (medalText != null) medalText.text = text;
+            if (rankText != null) rankText.text = text;
+        }
 
         public void Set(int rank, string playerName, long score, Sprite avatarSprite)
         {
@@ -93,7 +113,14 @@ namespace GoldCards.UI
 
             if (rankText != null) rankText.text = string.Format(rankFormat, rank);
             if (nameText != null) nameText.text = playerName;
-            if (scoreText != null) scoreText.text = groupScoreDigits ? GoldCardsFormat.Number(score) : score.ToString();
+            SetScoreText(groupScoreDigits ? GoldCardsFormat.Number(score) : score.ToString());
+        }
+
+        private void SetScoreText(string value)
+        {
+            if (scoreText != null) scoreText.text = value;
+            if (scoreTextLayers != null)
+                foreach (var layer in scoreTextLayers) if (layer != null) layer.text = value;
         }
 
         private static T Pick<T>(T[] items, int index) where T : UnityEngine.Object

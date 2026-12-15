@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using Samples.Purchasing.IAP5.Demo;
 
-public class GameManager : MonoBehaviour
+public partial class GameManager : MonoBehaviour
 {
     [SerializeField] private SaveSystem _saveSystem;
 
@@ -885,6 +885,7 @@ public class GameManager : MonoBehaviour
         bool prepareOfflineRewards)
     {
         IsPlanetDataRestored = false;
+        _avatarDataReady = false;
         _saveSystem.BindGameContext(this);
 
         try
@@ -918,6 +919,7 @@ public class GameManager : MonoBehaviour
             IsPlanetDataRestored = true;
 
             CompleteMetaPlanetTransition(generalRawJson);
+            RestoreAvatarProfile(generalRawJson);
 
             if (prepareOfflineRewards)
                 PrepareOfflinePlanetRewards(returnUtc);
@@ -1149,6 +1151,11 @@ public class GameManager : MonoBehaviour
                  PlayerPrefs.GetInt(SaveSystem.LegacyTutorialCompletedKey, 0) == 1 ||
                  PlayerPrefs.GetInt(SaveSystem.PlanetTutorialCompletedKey, 0) == 1)
             throw new InvalidOperationException("General save is missing for an existing profile.");
+
+        // The factory unlocks PlanetLevel5 without incrementing ActivePlanet.
+        if (gameObject.scene.name == "PlanetLevel5" &&
+            _generalGameData.ActivePlanet == 4 && SaveSystem.HasPurchasedRobotPartsFactory)
+            _generalGameData.ActivePlanet = 5;
 
         Debug.Log(
             $"[PassiveIncomeTime] LOADED | " +

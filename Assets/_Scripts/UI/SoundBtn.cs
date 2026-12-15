@@ -1,6 +1,8 @@
 using UnityEngine;
 using UnityEngine.Audio;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using GoldCards.UI;
 
 public class SoundBtn : MonoBehaviour
 {
@@ -18,8 +20,29 @@ public class SoundBtn : MonoBehaviour
 
     [SerializeField]
     private Image _buttonIconImage;
+    [SerializeField]
+    private SpriteToggle _spriteToggle;
     private bool _soundToggle = true;
     private bool _isMusicOn;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void RegisterMusicRestore()
+    {
+        SceneManager.sceneLoaded -= RestoreMusicOnSceneLoad;
+        SceneManager.sceneLoaded += RestoreMusicOnSceneLoad;
+    }
+
+    private static void RestoreMusicOnSceneLoad(Scene scene, LoadSceneMode mode)
+    {
+        // Settings windows can be inactive when a scene loads.
+        foreach (SoundBtn button in FindObjectsByType<SoundBtn>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            button.UpdateMusic();
+    }
+
+    private void OnEnable()
+    {
+        RefreshIcon();
+    }
 
     private void Start()
     {
@@ -38,8 +61,7 @@ public class SoundBtn : MonoBehaviour
 
     public void SetMusicVolume()
     {
-        _isMusicOn = !_isMusicOn;
-        _buttonIconImage.sprite = _isMusicOn ? _soundOffIcon : _soundOnIcon;
+        _isMusicOn = PlayerPrefs.GetInt("music", 0) == 1;
         if (_audioMixer != null)
         {
             float musicVolume;
@@ -55,21 +77,25 @@ public class SoundBtn : MonoBehaviour
             }
             _audioMixer.SetFloat(_musicGroupName, musicVolume);
         }
-
+        RefreshIcon();
     }
 
     private void UpdateMusic()
     {
-        if (PlayerPrefs.HasKey("music"))
+        RefreshIcon();
+        if (_audioMixer != null)
         {
-            _isMusicOn = PlayerPrefs.GetInt("music") == 1 ? false : true;
-            _buttonIconImage.sprite = _isMusicOn ? _soundOffIcon : _soundOnIcon;
-            if (_audioMixer != null)
-            {
-                float musicVolume;
-                musicVolume = !_isMusicOn ? -80f : -13f;
-                _audioMixer.SetFloat(_musicGroupName, musicVolume);
-            }
+            float musicVolume = _isMusicOn ? -13f : -80f;
+            _audioMixer.SetFloat(_musicGroupName, musicVolume);
         }
+    }
+
+    private void RefreshIcon()
+    {
+        _isMusicOn = PlayerPrefs.GetInt("music", 0) != 1;
+        if (_buttonIconImage != null)
+            _buttonIconImage.sprite = _isMusicOn ? _soundOnIcon : _soundOffIcon;
+        if (_spriteToggle != null)
+            _spriteToggle.SetIsOnWithoutNotify(_isMusicOn);
     }
 }

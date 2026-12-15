@@ -5,10 +5,15 @@ using Lean.Localization;
 
 public class UpgradePanelUI : MonoBehaviour
 {
-    public TextMeshProUGUI LevelText, BonusDescription, CurrentBonusText, NextBonusText, NextBonusDescription, CostText;
+    public TextMeshProUGUI LevelText, BonusDescription, NextBonusTitle, NextBonusDescription, CostText;
 
     public Image icon;
     public Button UpgradeButton;
+
+    [Header("Level Progress")]
+    [SerializeField] private Image[] pips;
+    [SerializeField] private Sprite pipOn;
+    [SerializeField] private Sprite pipOff;
 
     private MetaUpgradeItemController ctrl;
     private bool _tutorialPreview;
@@ -65,6 +70,8 @@ public class UpgradePanelUI : MonoBehaviour
         var lvl = ctrl.currentLevel;
         var data = ctrl.data.Upgrades;
 
+        UpdatePips(lvl + 1);
+
         if (icon != null && data != null && lvl >= 0 && lvl < data.Count)
         {
             int iconIndex = lvl < data.Count - 1
@@ -80,8 +87,6 @@ public class UpgradePanelUI : MonoBehaviour
             data.Count
         );
 
-        CurrentBonusText.text = LeanLocalization.GetTranslationText("upgrade_current_bonus");
-
         BonusDescription.text = LeanLocalization.GetTranslationText(
             data[lvl].BonusDescription,
             data[lvl].BonusDescription
@@ -91,7 +96,7 @@ public class UpgradePanelUI : MonoBehaviour
         {
             var next = data[lvl + 1];
 
-            NextBonusText.text = LeanLocalization.GetTranslationText("upgrade_next_bonus");
+            NextBonusTitle.text = LeanLocalization.GetTranslationText("upgrade_next_bonus");
 
             NextBonusDescription.text = LeanLocalization.GetTranslationText(
                 next.BonusDescription,
@@ -103,10 +108,24 @@ public class UpgradePanelUI : MonoBehaviour
         }
         else
         {
-            NextBonusText.text = LeanLocalization.GetTranslationText("upgrade_max");
+            NextBonusTitle.text = LeanLocalization.GetTranslationText("upgrade_max");
             NextBonusDescription.text = "";
             CostText.text = "";
             UpgradeButton.interactable = false;
+        }
+    }
+
+    private void UpdatePips(int level)
+    {
+        if (pips == null)
+            return;
+
+        for (int i = 0; i < pips.Length; i++)
+        {
+            if (pips[i] == null)
+                continue;
+
+            pips[i].sprite = i < level ? pipOn : pipOff;
         }
     }
 

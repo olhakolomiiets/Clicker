@@ -6,7 +6,7 @@ using TMPro;
 
 public class PBIELogin : MonoBehaviour
 {
-    private string baseUrl = "https://pbie.fatcat.com.ua/api/";
+    private string ApiUrl => LeaderboardApiConfiguration.Current.ApiUrl;
     private string deviceId;
     public TMP_Text playerNameText;  // Поле для відображення імені в UI
     public int totalScore;
@@ -26,7 +26,7 @@ public class PBIELogin : MonoBehaviour
 
     IEnumerator Login()
     {
-        string url = baseUrl + "login.php";
+        string url = ApiUrl + "login.php";
 
         // Створюємо унікальне ім'я при першому вході
         string generatedName = "Planet_" + Random.Range(1000, 9999);

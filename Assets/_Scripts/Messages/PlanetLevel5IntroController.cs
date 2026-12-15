@@ -17,6 +17,7 @@ namespace PlanetBuilder.Messages
         [SerializeField] private List<CanvasGroup> _gameplayCanvases = new();
 
         private const string DialogId = "PlanetLevel5.Intro";
+        private const int DialogLineCount = 9;
         private readonly List<(CanvasGroup Group, float Alpha, bool Interactable, bool BlocksRaycasts)> _hiddenGroups = new();
         private DialogManager _dialogManager;
         private DialogData _activeDialog;
@@ -85,7 +86,7 @@ namespace PlanetBuilder.Messages
                 WarnMissingConfiguration();
                 return;
             }
-            for (int i = 1; i <= 8; i++)
+            for (int i = 1; i <= DialogLineCount; i++)
             {
                 if (string.IsNullOrWhiteSpace(LeanLocalization.GetTranslationText($"planet5_intro_{i:00}", null)))
                 {
@@ -109,12 +110,12 @@ namespace PlanetBuilder.Messages
                 return;
 
             _activeDialog = new DialogData { DialogId = DialogId, Owner = this, VideoView = _videoView.DialogView };
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < DialogLineCount; i++)
             {
                 _activeDialog.ListDialogLine.Add(new DialogLine
                 {
                     Text = LeanLocalization.GetTranslationText($"planet5_intro_{i + 1:00}", null),
-                    SpeakerId = i % 2 == 0 ? "professor" : "tree"
+                    SpeakerId = i % 2 == 0 ? "Professor" : "Tree"
                 });
             }
 
@@ -202,7 +203,7 @@ namespace PlanetBuilder.Messages
             if (_warned)
                 return;
             _warned = true;
-            Debug.LogError("[PlanetLevel5Intro] Assign this scene's GameManager, video view, PlanetLevel5 clip, gameplay CanvasGroups and eight localized lines. Gameplay remains paused until the intro can be shown.", this);
+            Debug.LogError("[PlanetLevel5Intro] Assign this scene's GameManager, video view, PlanetLevel5 clip, gameplay CanvasGroups and nine localized lines. Gameplay remains paused until the intro can be shown.", this);
         }
     }
 }

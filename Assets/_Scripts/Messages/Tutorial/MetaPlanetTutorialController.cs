@@ -1169,6 +1169,7 @@ namespace PlanetBuilder.Messages.Tutorial
             // Keep the completed confirmation available if saving or loading is rejected.
             _videoView.SetConfirmationHandler(() =>
             {
+                _videoView.StopPlayback();
                 OpenFirstPlanet();
                 return false;
             });

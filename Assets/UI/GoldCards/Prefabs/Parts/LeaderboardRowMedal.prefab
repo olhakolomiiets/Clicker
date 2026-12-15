@@ -571,6 +571,7 @@ GameObject:
   - component: {fileID: 1655390997441379824}
   - component: {fileID: 1656626806956814906}
   - component: {fileID: 2098818943522524700}
+  - component: {fileID: 810030100000000001}
   m_Layer: 5
   m_Name: LeaderboardRowMedal
   m_TagString: Untagged
@@ -729,6 +730,8 @@ MonoBehaviour:
   rankFormat: '{0}.'
   nameText: {fileID: 7092711555753448812}
   scoreText: {fileID: 8984622364483491585}
+  scoreTextLayers:
+  - {fileID: 3642255230229049901}
   groupScoreDigits: 1
 --- !u!1 &5933801675344116496
 GameObject:
@@ -1255,3 +1258,16 @@ MonoBehaviour:
   m_FlexibleWidth: 1
   m_FlexibleHeight: -1
   m_LayoutPriority: 1
+--- !u!114 &810030100000000001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5862995474340911302}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ec93eceff1e6a5d4f9f47cc7428b3225, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LeaderboardUser
+  _rowView: {fileID: 2098818943522524700}

@@ -5,6 +5,11 @@ public class GeneralGameData
 {
     public string UserName { get; set; }
     public string UserId { get; set; }
+    public int AvatarSchemaVersion { get; set; }
+    public List<string> OwnedAvatarIds { get; set; } = new();
+    public string SelectedAvatarId { get; set; }
+    public long AvatarRevision { get; set; }
+    public bool AvatarSyncPending { get; set; }
     public double TotalScore { get; set; }
     public double Diamonds { get; set; }
     public double DiamondsPerSec { get; set; }
@@ -40,6 +45,11 @@ public class GeneralGameData
         GeneralGameDataSave data = JsonUtility.FromJson<GeneralGameDataSave>(dataString);
         UserName = data.UserName;
         UserId = data.UserId;
+        AvatarSchemaVersion = data.AvatarSchemaVersion;
+        OwnedAvatarIds = data.OwnedAvatarIds ?? new List<string>();
+        SelectedAvatarId = data.SelectedAvatarId;
+        AvatarRevision = data.AvatarRevision;
+        AvatarSyncPending = data.AvatarSyncPending;
         TotalScore = data.TotalScore;
         Diamonds = data.Diamonds;
         ExitTime = data.ExitTime;
@@ -66,6 +76,11 @@ public class GeneralGameData
         {
             UserName = UserName,
             UserId = UserId,
+            AvatarSchemaVersion = AvatarSchemaVersion,
+            OwnedAvatarIds = OwnedAvatarIds,
+            SelectedAvatarId = SelectedAvatarId,
+            AvatarRevision = AvatarRevision,
+            AvatarSyncPending = AvatarSyncPending,
             TotalScore = TotalScore,
             Diamonds = Diamonds,
             ExitTime = this.ExitTime,
@@ -162,6 +177,11 @@ public struct GeneralGameDataSave
 {
     public string UserName;
     public string UserId;
+    public int AvatarSchemaVersion;
+    public List<string> OwnedAvatarIds;
+    public string SelectedAvatarId;
+    public long AvatarRevision;
+    public bool AvatarSyncPending;
     public double TotalScore;
     public double Diamonds;
     public string ExitTime;

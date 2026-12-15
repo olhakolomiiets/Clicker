@@ -2,6 +2,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using Lofelt.NiceVibrations;
+using GoldCards.UI;
 
 public class VibrationBtn : MonoBehaviour
 {
@@ -11,6 +12,7 @@ public class VibrationBtn : MonoBehaviour
     [SerializeField] private Image icon;
     [SerializeField] private Sprite enabledSprite;
     [SerializeField] private Sprite disabledSprite;
+    [SerializeField] private SpriteToggle spriteToggle;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void RestoreHapticsBeforeSceneLoad()
@@ -42,6 +44,9 @@ public class VibrationBtn : MonoBehaviour
 
     private void RefreshIcon()
     {
+        if (spriteToggle != null)
+            spriteToggle.SetIsOnWithoutNotify(HapticController.hapticsEnabled);
+
         if (icon == null)
             return;
 

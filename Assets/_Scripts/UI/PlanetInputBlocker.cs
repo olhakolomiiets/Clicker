@@ -6,6 +6,7 @@ using UnityEngine.UI;
 public class PlanetInputBlocker : MonoBehaviour
 {
     private static readonly HashSet<PlanetInputBlocker> activeBlockers = new();
+    public static bool HasActiveBlockers => activeBlockers.Count > 0;
 
     private void OnEnable()
     {
@@ -19,7 +20,7 @@ public class PlanetInputBlocker : MonoBehaviour
 
     public static bool IsBlocked()
     {
-        if (activeBlockers.Count > 0)
+        if (HasActiveBlockers)
             return true;
 
         if (EventSystem.current == null)

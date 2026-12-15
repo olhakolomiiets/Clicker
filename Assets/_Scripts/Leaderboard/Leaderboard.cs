@@ -1,122 +1,57 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
-using static LeaderboardUser;
 
-public class Leaderboard : MonoBehaviour
+public partial class Leaderboard : MonoBehaviour
 {
-    [SerializeField] private string apiUrl = "https://pbie.fatcat.com.ua/api/";
-    [SerializeField] private GameObject leaderboardEntryPrefab;
-    [SerializeField] private Transform leaderboardContainer;
-    [SerializeField] private GameRules _gameRules;
-    [SerializeField] private GameObject serviceText;
+    [SerializeField] private GameManager _profileContext;
+    private UnityWebRequest _activeRequest;
+    private string ApiUrl => LeaderboardApiConfiguration.Current.ApiUrl;
 
     private string deviceID;
-    public double totalScore;
-    private bool isUpdatingLeaderboard = false;
+    private bool _pagingReady;
 
     private void OnEnable()
     {
-        _gameRules.OnDataUpdated += OnDataUpdate;
-        deviceID = SystemInfo.deviceUniqueIdentifier;
-        UpdateLeaderboardData();
-    }
-
-    private void OnDataUpdate()
-    {
-        if (!isUpdatingLeaderboard)
+        if (_profileContext == null) GameManager.TryGetSceneContext(out _profileContext);
+        _pagingReady = false;
+        if (!TryValidateConfiguration(out string error))
         {
-            StartCoroutine(ThrottleUpdateLeaderboard());
-        }
-    }
-
-    private IEnumerator ThrottleUpdateLeaderboard()
-    {
-        isUpdatingLeaderboard = true;
-        UpdateLeaderboardData();
-        yield return new WaitForSeconds(2f);
-        isUpdatingLeaderboard = false;
-    }
-
-    private void UpdateLeaderboardData()
-    {
-        if (!IsInternetAvailable())
-        {
-            serviceText.SetActive(true);
-            Debug.LogWarning("No internet connection!");
+            Debug.LogWarning("[Leaderboard] Global UI is not configured: " + error, this);
             return;
         }
-
-        serviceText.SetActive(false);
-        totalScore = _gameRules._totalScore;
-        StartCoroutine(UpdateLeaderboard());
+        deviceID = SystemInfo.deviceUniqueIdentifier;
+        _pagingReady = true;
+        EnablePaging();
+        _profileContext.OnProfileChanged += RefreshPagedIdentity;
+        _profileContext.OnPlanetDataRestored += RefreshPagedIdentity;
     }
 
-    private bool IsInternetAvailable()
+    public bool TryValidateConfiguration(out string error)
     {
-        return Application.internetReachability != NetworkReachability.NotReachable;
-    }
-
-    private IEnumerator UpdateLeaderboard()
-    {
-        WWWForm form = new WWWForm();
-        form.AddField("device_id", deviceID);
-        form.AddField("total_score", totalScore.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-        using (UnityWebRequest request = UnityWebRequest.Post(apiUrl + "update_score.php", form))
-        {
-            yield return request.SendWebRequest();
-
-            if (request.result == UnityWebRequest.Result.ConnectionError || request.result == UnityWebRequest.Result.ProtocolError)
-            {
-                Debug.LogError("Error updating score: " + request.error);
-            }
-            else
-            {
-                Debug.Log("Score updated successfully");
-            }
-        }
-
-        StartCoroutine(LoadLeaderboard());
-    }
-
-    private IEnumerator LoadLeaderboard()
-    {
-        using (UnityWebRequest request = UnityWebRequest.Get(apiUrl + "leaderboard.php"))
-        {
-            yield return request.SendWebRequest();
-
-            if (request.result == UnityWebRequest.Result.Success)
-            {
-                string json = request.downloadHandler.text;
-                LeaderboardUser.LeaderboardEntry[] leaderboardEntries = JsonHelper.FromJson<LeaderboardUser.LeaderboardEntry>(json);
-                DisplayLeaderboard(leaderboardEntries);
-            }
-            else
-            {
-                Debug.LogError("Error loading leaderboard: " + request.error);
-            }
-        }
-    }
-
-    private void DisplayLeaderboard(LeaderboardUser.LeaderboardEntry[] leaderboardEntries)
-    {
-        foreach (Transform child in leaderboardContainer)
-        {
-            Destroy(child.gameObject);
-        }
-
-        for (int i = 0; i < leaderboardEntries.Length; i++)
-        {
-            GameObject entryObj = Instantiate(leaderboardEntryPrefab, leaderboardContainer);
-            LeaderboardUser entryScript = entryObj.GetComponent<LeaderboardUser>();
-            entryScript.Display(leaderboardEntries[i], i + 1, deviceID);
-        }
+        error = null;
+        if (_profileContext == null || _profileContext.Avatars == null)
+            error = "Assign the scene GameManager with its AvatarCatalog.";
+        else if (_virtualList == null || _playerRow == null || _window == null || _statusLabel == null || _retryButton == null)
+            error = "Assign Virtual List, Player Row, Window, Status Label and Retry Button.";
+        else if (!_playerRow.IsConfigured)
+            error = "PlayerRow requires its prepared LeaderboardRowView.";
+        else if (!_virtualList.TryValidateConfiguration(out error)) return false;
+        else if (_window.ScrollRect != _virtualList.ScrollRect || _playerRow.transform.IsChildOf(_virtualList.Content))
+            error = "Use this window's ScrollRect and keep PlayerRow outside Content.";
+        return error == null;
     }
 
     private void OnDisable()
     {
-        _gameRules.OnDataUpdated -= OnDataUpdate;
+        _pagingReady = false;
+        DisablePaging();
+        if (_profileContext != null)
+        {
+            _profileContext.OnProfileChanged -= RefreshPagedIdentity;
+            _profileContext.OnPlanetDataRestored -= RefreshPagedIdentity;
+        }
+        if (_activeRequest != null) _activeRequest.Abort();
+        StopAllCoroutines();
+        _activeRequest = null;
     }
 }

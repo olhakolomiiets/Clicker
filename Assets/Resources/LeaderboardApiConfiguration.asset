@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c596a59faec403d98b69377654a4e3c, type: 3}
+  m_Name: LeaderboardApiConfiguration
+  m_EditorClassIdentifier: Assembly-CSharp::LeaderboardApiConfiguration
+  Environment: 0
+  Production:
+    ApiUrl: https://pbie.fatcat.com.ua/api/
+    AvatarSyncEnabled: 0
+  Development:
+    ApiUrl: https://pbie.fatcat.com.ua/api-dev/
+    AvatarSyncEnabled: 1

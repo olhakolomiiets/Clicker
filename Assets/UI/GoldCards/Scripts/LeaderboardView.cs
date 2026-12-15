@@ -19,10 +19,9 @@ namespace GoldCards.UI
         [Tooltip("Pinned player row outside the scroll (Medals variant).")]
         [SerializeField] private LeaderboardRowView playerRow;
 
-        private readonly List<LeaderboardRowView> _rows = new List<LeaderboardRowView>();
-
         public ScrollRect ScrollRect => scrollRect;
 
+        // Design preview only; gameplay rendering is owned by LeaderboardVirtualList.
         public void Populate(IList<LeaderboardEntry> entries)
         {
             int count = entries?.Count ?? 0;
@@ -51,7 +50,6 @@ namespace GoldCards.UI
                 LeaderboardRowView row = Instantiate(rowPrefab, content);
                 row.name = $"{rowPrefab.name}_{entries[i].rank}";
                 row.Set(entries[i]);
-                _rows.Add(row);
             }
 
             if (scrollRect != null)
@@ -68,14 +66,8 @@ namespace GoldCards.UI
             playerRow.Set(entry);
         }
 
-        public void HidePlayer()
-        {
-            if (playerRow != null) playerRow.gameObject.SetActive(false);
-        }
-
         private void ClearRows()
         {
-            _rows.Clear();
             if (content == null) return;
             // also removes the placeholder rows the prefab was built with
             for (int i = content.childCount - 1; i >= 0; i--)

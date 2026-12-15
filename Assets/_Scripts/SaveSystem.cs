@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json.Linq;
@@ -66,6 +67,9 @@ public class SaveSystem : MonoBehaviour
     private const string IapTransactionKey = "PendingIapTransaction_v1";
     private const string ProcessedIapTransactionsKey = "ProcessedIapTransactions_v1";
     private const string GeneralProgressTransactionKey = "PendingGeneralProgressTransaction";
+#if UNITY_EDITOR
+    internal static Action<string> ProfileWriteCheckpoint;
+#endif
     internal const string MetaPlanetTransitionCompletedKey = "MetaPlanetTransitionCompleted";
     internal const string PlanetTutorialCompletedKey = "PlanetTutorialCompleted";
     internal const string LegacyTutorialCompletedKey = "TutorialCompleted";
@@ -139,6 +143,7 @@ public class SaveSystem : MonoBehaviour
         public bool CompleteTransition;
         public bool CompletePlanetTutorial;
         public bool GrantStartingDiamonds;
+        public bool ProfileUpdate;
     }
 
     [Serializable]
@@ -559,9 +564,11 @@ public class SaveSystem : MonoBehaviour
     }
 
     internal void SaveGeneralProgress(List<string> generalData, SaveSource source,
-        bool completeTransition, bool completePlanetTutorial = false, bool grantStartingDiamonds = false)
+        bool completeTransition, bool completePlanetTutorial = false, bool grantStartingDiamonds = false,
+        bool profileUpdate = false)
     {
-        if (completeTransition == grantStartingDiamonds || (completePlanetTutorial && !completeTransition))
+        if ((completeTransition ? 1 : 0) + (grantStartingDiamonds ? 1 : 0) + (profileUpdate ? 1 : 0) != 1 ||
+            (completePlanetTutorial && !completeTransition))
             throw new ArgumentException("Invalid general progress operation.");
         if ((completeTransition && HasCompletedMetaPlanetTransition) ||
             (grantStartingDiamonds && (!HasCompletedMetaPlanetTransition ||
@@ -575,7 +582,8 @@ public class SaveSystem : MonoBehaviour
             GeneralJson = write.Json,
             CompleteTransition = completeTransition,
             CompletePlanetTutorial = completePlanetTutorial,
-            GrantStartingDiamonds = grantStartingDiamonds
+            GrantStartingDiamonds = grantStartingDiamonds,
+            ProfileUpdate = profileUpdate
         };
         ValidateGeneralProgressTransaction(transaction);
         string journalJson = JsonUtility.ToJson(transaction);
@@ -583,6 +591,9 @@ public class SaveSystem : MonoBehaviour
         {
             PlayerPrefs.SetString(GeneralProgressTransactionKey, journalJson);
             PlayerPrefs.Save();
+#if UNITY_EDITOR
+            if (profileUpdate) ProfileWriteCheckpoint?.Invoke("journal_flushed");
+#endif
             RecoverGeneralProgressTransaction();
             CompleteWrites(new[] { write });
         }
@@ -603,6 +614,9 @@ public class SaveSystem : MonoBehaviour
         try
         {
             PlayerPrefs.SetString(_saveGameKeyName, transaction.GeneralJson);
+#if UNITY_EDITOR
+            if (transaction.ProfileUpdate) ProfileWriteCheckpoint?.Invoke("snapshot_set");
+#endif
             if (transaction.CompletePlanetTutorial)
                 PlayerPrefs.SetInt(PlanetTutorialCompletedKey, 1);
             if (transaction.GrantStartingDiamonds)
@@ -610,6 +624,9 @@ public class SaveSystem : MonoBehaviour
             if (transaction.CompleteTransition)
                 PlayerPrefs.SetInt(MetaPlanetTransitionCompletedKey, 1);
             PlayerPrefs.Save();
+#if UNITY_EDITOR
+            if (transaction.ProfileUpdate) ProfileWriteCheckpoint?.Invoke("snapshot_flushed");
+#endif
             PlayerPrefs.DeleteKey(GeneralProgressTransactionKey);
             PlayerPrefs.Save();
             s_pendingBackupOriginals.Remove(_saveGameKeyName);
@@ -623,10 +640,14 @@ public class SaveSystem : MonoBehaviour
 
     private static void ValidateGeneralProgressTransaction(GeneralProgressTransaction transaction)
     {
-        if (transaction == null || transaction.CompleteTransition == transaction.GrantStartingDiamonds ||
+        if (transaction == null ||
+            (transaction.CompleteTransition ? 1 : 0) + (transaction.GrantStartingDiamonds ? 1 : 0) +
+            (transaction.ProfileUpdate ? 1 : 0) != 1 ||
             (transaction.CompletePlanetTutorial && !transaction.CompleteTransition))
             throw new InvalidOperationException("General progress transaction is invalid.");
         List<string> snapshots = ParseSavedData(transaction.GeneralJson, "savedGeneralData", ValidateGeneralSnapshot);
+        if (transaction.ProfileUpdate && JObject.Parse(snapshots[0]).Value<int?>("AvatarSchemaVersion") is not >= 1)
+            throw new InvalidOperationException("Profile transaction has no avatar schema.");
         JToken activePlanet = JObject.Parse(snapshots[0])["ActivePlanet"];
         if (activePlanet == null || activePlanet.Type != JTokenType.Integer || activePlanet.Value<int>() < 2 ||
             (transaction.CompleteTransition && activePlanet.Value<int>() > 4))
@@ -825,6 +846,16 @@ public class SaveSystem : MonoBehaviour
     {
         RequireSavedNumber(snapshot, "Diamonds");
         RequireSavedNumber(snapshot, "TotalScore");
+        if (snapshot.Value<int?>("AvatarSchemaVersion") is int version && version > 0)
+        {
+            if (snapshot["OwnedAvatarIds"] is not JArray owned ||
+                !owned.Any(id => id.Type == JTokenType.String && id.Value<string>() == AvatarCatalog.StandardAvatarId) ||
+                snapshot["SelectedAvatarId"]?.Type != JTokenType.String ||
+                string.IsNullOrEmpty(snapshot.Value<string>("SelectedAvatarId")) ||
+                snapshot["AvatarRevision"]?.Type != JTokenType.Integer || snapshot.Value<long>("AvatarRevision") < 0 ||
+                snapshot["AvatarSyncPending"]?.Type != JTokenType.Boolean)
+                throw new FormatException("Invalid avatar profile snapshot.");
+        }
     }
 
     private static void RequireSavedNumber(

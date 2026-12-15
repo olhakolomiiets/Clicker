@@ -57,6 +57,8 @@ public class LastSceneLoader : MonoBehaviour
                 return "PlanetLevel4";
             case 4:
                 return "PlanetLevel5";
+            case 5:
+                return "PlanetLevel6";
             default:
                 return null;
         }
@@ -84,6 +86,10 @@ public class LastSceneLoader : MonoBehaviour
 
             case "PlanetLevel5":
                 sceneId = 4;
+                return true;
+
+            case "PlanetLevel6":
+                sceneId = 5;
                 return true;
 
             default:

@@ -1,36 +1,20 @@
-using System;
 using System.Collections;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
-using UnityEngine.UI;
 using Random = UnityEngine.Random;
 
-public class UserManager : MonoBehaviour
+public partial class UserManager : MonoBehaviour
 {
-    [SerializeField] private Text NicknameLabel;
-    [SerializeField] private GameObject UserNamePanel;
-    [SerializeField] private GameObject EditNamePanel;
-    [SerializeField] private InputField EditInput;
-
     private string deviceID;
-    private string apiUrl = "https://pbie.fatcat.com.ua/api/";
     private string userName;
 
-    [SerializeField] private GameRules _gameRules;
     public double totalScore;
 
     void Start()
     {
         deviceID = SystemInfo.deviceUniqueIdentifier;
-
-        if (!IsInternetAvailable())
-        {
-            Debug.LogWarning("No internet connection!");
-            return;
-        }
-
-        StartCoroutine(Login());
+        StartProfileSession();
     }
 
     private void OnApplicationQuit()
@@ -47,13 +31,17 @@ public class UserManager : MonoBehaviour
 
     IEnumerator Login()
     {
-        string url = apiUrl + "login.php";
+        string url = ApiUrl + "login.php";
 
-        userName = "Planet_" + Random.Range(1000, 9999);
-        string json = "{\"device_id\":\"" + deviceID + "\",\"name\":\"" + userName + "\"}";
+        userName = CurrentName;
+        if (string.IsNullOrWhiteSpace(userName))
+            userName = "Planet_" + Random.Range(1000, 9999);
+        string json = JsonUtility.ToJson(new LoginPayload { device_id = deviceID, name = userName });
 
         using (UnityWebRequest request = new UnityWebRequest(url, "POST"))
         {
+            _activeProfileRequest = request;
+            request.timeout = RequestTimeout;
             byte[] bodyRaw = Encoding.UTF8.GetBytes(json);
             request.uploadHandler = new UploadHandlerRaw(bodyRaw);
             request.downloadHandler = new DownloadHandlerBuffer();
@@ -61,21 +49,8 @@ public class UserManager : MonoBehaviour
 
             yield return request.SendWebRequest();
 
-            if (request.result == UnityWebRequest.Result.Success)
-            {
-                string response = request.downloadHandler.text;
-                PlayerData data = JsonUtility.FromJson<PlayerData>(response);
-
-                if (NicknameLabel != null)
-                    NicknameLabel.text = data.name;
-
-                totalScore = data.total_score;
-                Debug.Log("Логін успішний! Гравець: " + data.name + ", Очки: " + data.total_score);
-            }
-            else
-            {
-                Debug.LogError("Помилка логіну: " + request.error);
-            }
+            _activeProfileRequest = null;
+            HandleLoginResponse(request);
         }
     }
 
@@ -83,37 +58,24 @@ public class UserManager : MonoBehaviour
 
     #region UPDATE USERNAME
 
-    public void UpdateNickname()
-    {
-        string newName = EditInput.text;
+    // Legacy SettingsUI prefab callbacks open the shared profile instead of its removed inline editor.
+    public void UpdateNickname() => OpenProfile();
 
-        if (string.IsNullOrEmpty(newName))
+    public AvatarProfileResult UpdateNickname(string newName)
+    {
+        if (_profileContext == null) return AvatarProfileResult.NotReady;
+        AvatarProfileResult result = _profileContext.TrySetUserName(newName);
+        if (result == AvatarProfileResult.Success)
         {
-            Debug.LogError("Invalid input: Name cannot be empty.");
-            return;
+            _nameNeedsSync = true;
+            _nameAttempts = 0;
+            _nextNameAttempt = 0f;
+            _nextProfileAttempt = 0f;
         }
-
-        NicknameLabel.text = newName;
-        ShowNickname();
-
-        PlayerPrefs.SetString("UserName", newName);
-        PlayerPrefs.Save();
-
-        StartCoroutine(UpdateUserNameRequest(deviceID, newName));
+        return result;
     }
 
-    private void ShowNickname()
-    {
-        UserNamePanel.SetActive(true);
-        EditNamePanel.SetActive(false);
-    }
-
-    public void ShowEditName()
-    {
-        EditInput.text = NicknameLabel.text;
-        UserNamePanel.SetActive(false);
-        EditNamePanel.SetActive(true);
-    }
+    public void ShowEditName() => OpenProfile();
 
     private IEnumerator UpdateUserNameRequest(string deviceID, string newName)
     {
@@ -121,18 +83,15 @@ public class UserManager : MonoBehaviour
         form.AddField("device_id", deviceID);
         form.AddField("name", newName);
 
-        using (UnityWebRequest request = UnityWebRequest.Post(apiUrl + "update_name.php", form))
+        using (UnityWebRequest request = UnityWebRequest.Post(ApiUrl + "update_name.php", form))
         {
+            _activeProfileRequest = request;
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
-
-            if (request.result == UnityWebRequest.Result.ConnectionError || request.result == UnityWebRequest.Result.ProtocolError)
-            {
-                Debug.LogError("Error updating username: " + request.error);
-            }
-            else
-            {
-                Debug.Log("Username updated successfully");
-            }
+            _activeProfileRequest = null;
+            _nameRequestSucceeded = request.result == UnityWebRequest.Result.Success &&
+                AvatarApiResponse.TryParse(request.downloadHandler.text, out var reply) && reply.success;
+            if (_nameRequestSucceeded && CurrentName == newName) _nameNeedsSync = false;
         }
     }
 
@@ -148,7 +107,8 @@ public class UserManager : MonoBehaviour
             return;
         }
 
-        totalScore = _gameRules._totalScore;
+        if (_profileContext == null || !_profileContext.IsProfileReady) return;
+        totalScore = _profileContext.TotalScore;
         StartCoroutine(UpdateLeaderboard());
     }
 
@@ -158,8 +118,9 @@ public class UserManager : MonoBehaviour
         form.AddField("device_id", deviceID);
         form.AddField("total_score", totalScore.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
-        using (UnityWebRequest request = UnityWebRequest.Post(apiUrl + "update_score.php", form))
+        using (UnityWebRequest request = UnityWebRequest.Post(ApiUrl + "update_score.php", form))
         {
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
 
             if (request.result == UnityWebRequest.Result.ConnectionError || request.result == UnityWebRequest.Result.ProtocolError)
@@ -175,11 +136,5 @@ public class UserManager : MonoBehaviour
 
     #endregion
 
-    [System.Serializable]
-    private class PlayerData
-    {
-        public string device_id;
-        public string name;
-        public int total_score;
-    }
+
 }

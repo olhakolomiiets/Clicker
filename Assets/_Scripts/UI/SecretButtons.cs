@@ -1,9 +1,11 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 public class SecretButtons : MonoBehaviour
 {
-    [SerializeField] private InputField inputField;
+    //[SerializeField] private InputField inputField;
+    [SerializeField] private TMP_InputField inputField;
     [SerializeField] private GameObject inpinputPanel, secretButtons;
     private const string secretCode = "#25251805";
 

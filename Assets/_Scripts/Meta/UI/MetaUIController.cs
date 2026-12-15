@@ -81,9 +81,12 @@ public class MetaUIController : MonoBehaviour
     [SerializeField] private TMP_Text _exchangeTotalCostText;
     [SerializeField] private TMP_Text _exchangeStatusText;
     [SerializeField] private Button _exchangeButton;
+    [SerializeField] private TMP_Text _exchangeAvailableDiamondsText;
+    [SerializeField] private Button _exchangeMaxButton;
     [Header("Exchange Currency Icons")]
     [SerializeField] private MetaPlanetCurrencyExchange _exchangeCurrencyController;
     [SerializeField] private Image _exchangeDiamondPriceCurrencyIcon;
+    [SerializeField] private Image _exchangeBalanceCurrencyIcon;
     [SerializeField] private Image _exchangeTotalCostCurrencyIcon;
     [SerializeField] private Image _exchangePlanetBalanceCurrencyIcon;
 
@@ -103,6 +106,9 @@ public class MetaUIController : MonoBehaviour
 
         if (_exchangeIncreaseButton != null)
             _exchangeIncreaseButton.onClick.AddListener(IncreaseExchangeAmount);
+
+        if (_exchangeMaxButton != null)
+            _exchangeMaxButton.onClick.AddListener(SetMaximumExchangeAmount);
     }
 
     private void Start()
@@ -118,6 +124,9 @@ public class MetaUIController : MonoBehaviour
 
         if (_exchangeIncreaseButton != null)
             _exchangeIncreaseButton.onClick.RemoveListener(IncreaseExchangeAmount);
+
+        if (_exchangeMaxButton != null)
+            _exchangeMaxButton.onClick.RemoveListener(SetMaximumExchangeAmount);
 
         CloseExchangePanel();
         SetShopOpen(false);
@@ -294,7 +303,8 @@ public class MetaUIController : MonoBehaviour
             _exchangeIncreaseButton == null || _exchangeDiamondsAmountText == null ||
             _exchangeButton == null || _exchangePlanetBalanceText == null ||
             _exchangeDiamondPriceText == null || _exchangeTotalCostText == null ||
-            _exchangeStatusText == null)
+            _exchangeStatusText == null || _exchangeAvailableDiamondsText == null ||
+            _exchangeMaxButton == null)
         {
             Debug.LogError("[ExchangeUI] Missing UI references.", this);
             return;
@@ -387,6 +397,26 @@ public class MetaUIController : MonoBehaviour
         RefreshExchangePreview();
     }
 
+    private void SetMaximumExchangeAmount()
+    {
+        if (_exchangePanel == null || !_exchangePanel.activeSelf)
+            return;
+
+        int index = _exchangePlanetDropdown.value;
+        if (index < 0 || index >= _exchangePlanetIds.Count)
+            return;
+
+        int planetId = _exchangePlanetIds[index];
+        if (_exchangeMode.TryGetCurrencyExchangeQuote(
+            planetId, out var quote, out double planetMoney, out _))
+        {
+            _exchangeDiamondsAmount = _exchangeMode.GetMaxCurrencyExchangeDiamonds(
+                quote, planetMoney, out _);
+        }
+
+        RefreshExchangePreview();
+    }
+
     private void UpdateExchangeCurrencyIcons(int planetId)
     {
         Sprite icon = _exchangeCurrencyController != null
@@ -409,6 +439,11 @@ public class MetaUIController : MonoBehaviour
         {
             _exchangePlanetBalanceCurrencyIcon.sprite = icon;
             _exchangePlanetBalanceCurrencyIcon.enabled = icon != null;
+        }
+        if (_exchangeBalanceCurrencyIcon != null)
+        {
+            _exchangeBalanceCurrencyIcon.sprite = icon;
+            _exchangeBalanceCurrencyIcon.enabled = icon != null;
         }
     }
 
@@ -436,9 +471,11 @@ public class MetaUIController : MonoBehaviour
 
         UpdateExchangeCurrencyIcons(-1);
         _exchangeButton.interactable = false;
+        _exchangeAvailableDiamondsText.text = "0";
+        _exchangeMaxButton.interactable = false;
         _exchangePlanetBalanceText.text = "—";
         _exchangeDiamondPriceText.text = "—";
-        _exchangeTotalCostText.text = "—";
+        _exchangeTotalCostText.text = _exchangeDiamondsAmount <= 0 ? "0" : "—";
         SetExchangeStatus("exchange_hint");
 
         if (_exchangePlanetIds.Count == 0)
@@ -465,11 +502,21 @@ public class MetaUIController : MonoBehaviour
         _exchangePlanetBalanceText.text = planetMoney.ToString("N0");
         _exchangeDiamondPriceText.text = quote.pricePerDiamond.ToString("N0");
 
+        int maximum = _exchangeMode.GetMaxCurrencyExchangeDiamonds(
+            quote, planetMoney, out string maximumError);
+        _exchangeAvailableDiamondsText.text = maximum.ToString();
+        _exchangeMaxButton.interactable = maximumError == null;
+
         int diamonds = _exchangeDiamondsAmount;
 
         if (diamonds <= 0)
         {
-            SetExchangeStatus("exchange_enter_amount_error");
+            if (maximumError != null)
+                SetExchangeStatus("", maximumError);
+            else
+                SetExchangeStatus(maximum == 0
+                    ? "exchange_not_enough_coins"
+                    : "exchange_enter_amount_error");
             return;
         }
 
@@ -477,15 +524,31 @@ public class MetaUIController : MonoBehaviour
 
         if (double.IsNaN(cost) || double.IsInfinity(cost) || cost <= 0)
         {
-            _exchangeStatusText.text = "Invalid exchange cost.";
+            SetExchangeStatus("", maximumError ?? "Invalid exchange cost.");
             return;
         }
 
         _exchangeTotalCostText.text = cost.ToString("N0");
-        _exchangeButton.interactable = planetMoney >= cost;
 
-        if (!_exchangeButton.interactable)
+        if (maximumError != null)
+        {
+            SetExchangeStatus("", maximumError);
+            return;
+        }
+
+        if (diamonds > maximum || planetMoney < cost)
+        {
             SetExchangeStatus("exchange_not_enough_coins");
+            return;
+        }
+
+        if (!_exchangeMode.CanRepresentCurrencyExchange(planetMoney, cost, diamonds))
+        {
+            SetExchangeStatus("", "Currency balances cannot represent this exchange.");
+            return;
+        }
+
+        _exchangeButton.interactable = true;
     }
 
     public void ConfirmExchange()

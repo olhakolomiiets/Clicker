@@ -26,6 +26,20 @@ namespace PlanetBuilder.Messages.Tutorial
         private bool _loopUntilConfirmed;
         private bool _videoCompleted;
         private bool _dialogCompleted;
+        private const double PrepareTimeoutSeconds = 15d;
+        private const double FirstFrameTimeoutSeconds = 10d;
+        private enum PlaybackWaitStage { None, Prepare, FirstFrame }
+
+        private PlaybackWaitStage _playbackWaitStage;
+        private double _playbackDeadline;
+        private RawImage _videoImage;
+        private int _playbackVersion;
+        private bool _waitingForFirstFrame;
+        private Action _onPlaybackReady;
+        private VideoPlayer.EventHandler _prepareHandler;
+        private VideoPlayer.FrameReadyEventHandler _frameHandler;
+        private VideoPlayer.ErrorEventHandler _errorHandler;
+        private VideoPlayer.EventHandler _loopHandler;
 
         internal VideoDialogView DialogView => _videoDialogView;
         internal bool IsConfigured => enabled && _videoPlayer != null && _videoPlayer.enabled &&
@@ -42,10 +56,17 @@ namespace PlanetBuilder.Messages.Tutorial
             if (_skipButton != null)
                 _skipButton.onClick.AddListener(HandleButton);
 
-            if (_videoPlayer != null)
-                _videoPlayer.loopPointReached += HandleVideoFinished;
-
             SetModalOpen(true);
+        }
+
+        private void Update()
+        {
+            if (_playbackWaitStage == PlaybackWaitStage.None || !_waitingForFirstFrame ||
+                Time.unscaledTimeAsDouble < _playbackDeadline)
+                return;
+
+            HandlePlaybackError($"{_playbackWaitStage}: timed out waiting for video readiness " +
+                $"(dialog='{_dialogId}').");
         }
 
         private void OnDisable()
@@ -58,13 +79,9 @@ namespace PlanetBuilder.Messages.Tutorial
             if (_skipButton != null)
                 _skipButton.onClick.RemoveListener(HandleButton);
 
-            if (_videoPlayer != null)
-            {
-                _videoPlayer.loopPointReached -= HandleVideoFinished;
-                _videoPlayer.Stop();
-                if (_hasInspectorVideoClip)
-                    _videoPlayer.clip = _inspectorVideoClip;
-            }
+            StopPlayback();
+            if (_videoPlayer != null && _hasInspectorVideoClip)
+                _videoPlayer.clip = _inspectorVideoClip;
 
             if (_videoDialogView != null && _videoDialogView.gameObject.activeSelf)
                 _videoDialogView.Hide();
@@ -77,11 +94,18 @@ namespace PlanetBuilder.Messages.Tutorial
             _dialogId = null;
         }
 
-        public void Show(bool canSkip, Action onVideoCompleted, Action onCompleted)
+        private void OnDestroy()
+        {
+            StopPlayback();
+        }
+
+        public void Show(bool canSkip, Action onVideoCompleted, Action onCompleted,
+            Action onPlaybackReady = null)
         {
             CacheInspectorVideoClip();
             Show(_inspectorVideoClip, "MetaPlanetTutorial.FirstOrder",
-                canSkip, onVideoCompleted, onCompleted, loopUntilConfirmed: true);
+                canSkip, onVideoCompleted, onCompleted, loopUntilConfirmed: true,
+                onPlaybackReady: onPlaybackReady);
         }
 
         public void Show(
@@ -101,8 +125,12 @@ namespace PlanetBuilder.Messages.Tutorial
             bool canSkip,
             Action onVideoCompleted,
             Action onCompleted,
-            bool loopUntilConfirmed)
+            bool loopUntilConfirmed,
+            Action onPlaybackReady = null)
         {
+            CacheVideoImage();
+            StopPlayback();
+            int version = _playbackVersion;
             if (string.IsNullOrEmpty(dialogId))
             {
                 Debug.LogWarning("Video view requires a dialog ID.", this);
@@ -118,23 +146,202 @@ namespace PlanetBuilder.Messages.Tutorial
             _dialogCompleted = false;
             _onVideoCompleted = onVideoCompleted;
             _onCompleted = onCompleted;
+            _onPlaybackReady = onPlaybackReady;
 
             if (_videoPlayer != null)
             {
-                _videoPlayer.Stop();
+                _videoPlayer.playOnAwake = false;
                 _videoPlayer.clip = videoClip;
                 _videoPlayer.isLooping = _loopUntilConfirmed;
             }
 
+            bool textureCleared = TryClearTargetTexture(out string textureError);
             gameObject.SetActive(true);
             RefreshButton();
 
-            if (_videoPlayer != null && _videoPlayer.clip != null)
+            if (this == null || version != _playbackVersion || !isActiveAndEnabled)
+                return;
+
+            if (!textureCleared)
             {
-                _videoPlayer.Play();
+                HandlePlaybackError(textureError);
+                return;
             }
-            else
-                HandleVideoFinished(_videoPlayer);
+
+            if (_videoPlayer == null || !_videoPlayer.isActiveAndEnabled || videoClip == null)
+            {
+                HandlePlaybackError("Video player or clip is unavailable.");
+                return;
+            }
+
+            if (_videoImage == null)
+            {
+                HandlePlaybackError("Configuration: no RawImage under the video panel references " +
+                    "VideoPlayer.targetTexture. Check the RawImage texture and VideoPlayer targetTexture assignments.");
+                return;
+            }
+
+            _waitingForFirstFrame = true;
+            _playbackWaitStage = PlaybackWaitStage.Prepare;
+            _playbackDeadline = Time.unscaledTimeAsDouble + PrepareTimeoutSeconds;
+            bool playRequested = false;
+            bool IsCurrent(VideoPlayer source) => this != null && isActiveAndEnabled &&
+                version == _playbackVersion && source != null &&
+                source == _videoPlayer && source.clip == videoClip;
+
+            _prepareHandler = source =>
+            {
+                if (!IsCurrent(source) || !_waitingForFirstFrame ||
+                    _playbackWaitStage != PlaybackWaitStage.Prepare || !source.isPrepared)
+                    return;
+
+                source.prepareCompleted -= _prepareHandler;
+                _prepareHandler = null;
+                _playbackWaitStage = PlaybackWaitStage.FirstFrame;
+                _playbackDeadline = Time.unscaledTimeAsDouble + FirstFrameTimeoutSeconds;
+                playRequested = true;
+                try
+                {
+                    source.Play();
+                }
+                catch (Exception exception)
+                {
+                    if (IsCurrent(source))
+                        HandlePlaybackError(exception.Message);
+                }
+            };
+            _frameHandler = (source, frameIndex) =>
+            {
+                if (!IsCurrent(source) || !playRequested || !_waitingForFirstFrame ||
+                    _playbackWaitStage != PlaybackWaitStage.FirstFrame || !source.isPrepared || frameIndex < 0)
+                    return;
+
+                _waitingForFirstFrame = false;
+                _playbackWaitStage = PlaybackWaitStage.None;
+                _playbackDeadline = 0d;
+                source.frameReady -= _frameHandler;
+                _frameHandler = null;
+                source.sendFrameReadyEvents = false;
+                if (_videoCompleted && !_loopUntilConfirmed)
+                    source.Pause();
+                if (!IsCurrent(source))
+                    return;
+                if (_videoImage != null)
+                    _videoImage.enabled = true;
+                Action ready = _onPlaybackReady;
+                _onPlaybackReady = null;
+                ready?.Invoke();
+            };
+            _errorHandler = (source, message) =>
+            {
+                if (IsCurrent(source))
+                    HandlePlaybackError(message);
+            };
+            _loopHandler = source =>
+            {
+                if (IsCurrent(source) && !_waitingForFirstFrame)
+                    HandleVideoFinished(source);
+            };
+            _videoPlayer.prepareCompleted += _prepareHandler;
+            _videoPlayer.frameReady += _frameHandler;
+            _videoPlayer.errorReceived += _errorHandler;
+            _videoPlayer.loopPointReached += _loopHandler;
+            _videoPlayer.sendFrameReadyEvents = true;
+            try
+            {
+                _videoPlayer.Prepare();
+            }
+            catch (Exception exception)
+            {
+                if (IsCurrent(_videoPlayer))
+                    HandlePlaybackError(exception.Message);
+            }
+        }
+
+        private bool TryClearTargetTexture(out string error)
+        {
+            error = null;
+            RenderTexture texture = _videoPlayer != null ? _videoPlayer.targetTexture : null;
+            if (texture == null)
+                return true;
+
+            MetaTutorialVideoView[] videoViews = FindObjectsByType<MetaTutorialVideoView>(FindObjectsSortMode.None);
+            foreach (VideoPlayer player in FindObjectsByType<VideoPlayer>(FindObjectsSortMode.None))
+            {
+                if (player == _videoPlayer || !player.isActiveAndEnabled || player.targetTexture != texture)
+                    continue;
+
+                // Unity has no isPreparing flag; use the existing per-view startup state.
+                bool isStarting = Array.Exists(videoViews,
+                    view => view._videoPlayer == player && view._waitingForFirstFrame);
+                if (player.isPlaying || player.isPaused || player.isPrepared || isStarting)
+                {
+                    error = $"RenderTexture '{texture.name}' is in use by another active VideoPlayer " +
+                        $"'{player.name}'; the new video was not started.";
+                    return false;
+                }
+            }
+
+            RenderTexture previous = RenderTexture.active;
+            try
+            {
+                if (!texture.IsCreated() && !texture.Create())
+                {
+                    error = $"Could not create RenderTexture '{texture.name}' for clearing.";
+                    return false;
+                }
+
+                Image background = GetComponent<Image>();
+                RenderTexture.active = texture;
+                GL.Clear(false, true, background != null ? background.color : Color.black);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = $"Could not clear RenderTexture '{texture.name}': {exception.Message}";
+                return false;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+            }
+        }
+
+        private void CacheVideoImage()
+        {
+            if (_videoImage != null)
+                _videoImage.enabled = false;
+            _videoImage = null;
+            RawImage[] images = GetComponentsInChildren<RawImage>(true);
+            foreach (RawImage image in images)
+            {
+                if (_videoPlayer != null && _videoPlayer.targetTexture != null &&
+                    image.texture == _videoPlayer.targetTexture)
+                {
+                    _videoImage = image;
+                    break;
+                }
+            }
+
+            if (_videoImage == null)
+            {
+                // A misassigned texture must not expose an old video frame when the panel opens.
+                foreach (RawImage image in images)
+                    if (image.texture is RenderTexture)
+                        image.enabled = false;
+            }
+        }
+
+        private void HandlePlaybackError(string message)
+        {
+            Action ready = _onPlaybackReady;
+            StopPlayback();
+            int version = _playbackVersion;
+            Debug.LogWarning($"[VideoView] {message} Continuing the dialog over the panel background.", this);
+            // Use the existing no-video completion path; confirmation still belongs to the user.
+            CompleteVideo(pausePlayback: false);
+            if (this != null && isActiveAndEnabled && version == _playbackVersion)
+                ready?.Invoke();
         }
 
         private void CacheInspectorVideoClip()
@@ -166,8 +373,26 @@ namespace PlanetBuilder.Messages.Tutorial
 
         internal void StopPlayback()
         {
+            if (_videoImage != null)
+                _videoImage.enabled = false;
+            ++_playbackVersion;
+            _waitingForFirstFrame = false;
+            _playbackWaitStage = PlaybackWaitStage.None;
+            _playbackDeadline = 0d;
+            _onPlaybackReady = null;
             if (_videoPlayer != null)
+            {
+                _videoPlayer.prepareCompleted -= _prepareHandler;
+                _videoPlayer.frameReady -= _frameHandler;
+                _videoPlayer.errorReceived -= _errorHandler;
+                _videoPlayer.loopPointReached -= _loopHandler;
+                _videoPlayer.sendFrameReadyEvents = false;
                 _videoPlayer.Stop();
+            }
+            _prepareHandler = null;
+            _frameHandler = null;
+            _errorHandler = null;
+            _loopHandler = null;
         }
 
         public void SetDialogCompleted()
@@ -198,14 +423,14 @@ namespace PlanetBuilder.Messages.Tutorial
             CompleteVideo();
         }
 
-        private void CompleteVideo()
+        private void CompleteVideo(bool pausePlayback = true)
         {
             if (_videoCompleted)
                 return;
 
             _videoCompleted = true;
 
-            if (_videoPlayer != null && !_loopUntilConfirmed)
+            if (pausePlayback && !_waitingForFirstFrame && _videoPlayer != null && !_loopUntilConfirmed)
                 _videoPlayer.Pause();
 
             Action videoCompleted = _onVideoCompleted;

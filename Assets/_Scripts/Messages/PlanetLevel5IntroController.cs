@@ -122,11 +122,17 @@ namespace PlanetBuilder.Messages
             player.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
             _showing = true;
             _videoView.DialogView.SetPortraitHidden(true);
+            DialogData dialog = _activeDialog;
             _videoView.Show(_videoClip, DialogId, canSkip: false, onVideoCompleted: null,
-                onCompleted: HandleConfirmed, loopUntilConfirmed: true);
-            _videoView.SetConfirmationHandler(TryConfirm);
-            if (!_dialogManager.StartDialog(_activeDialog))
-                StopPresentation();
+                onCompleted: HandleConfirmed, loopUntilConfirmed: true,
+                onPlaybackReady: () =>
+                {
+                    if (_showing && ReferenceEquals(_activeDialog, dialog) &&
+                        !_dialogManager.StartDialog(dialog))
+                        StopPresentation();
+                });
+            if (_showing)
+                _videoView.SetConfirmationHandler(TryConfirm);
         }
 
         private bool TryConfirm() => _showing && !_paused && _activeDialog == null &&

@@ -1162,17 +1162,6 @@ namespace PlanetBuilder.Messages.Tutorial
             if (_metaUIController != null && _metaUIController.isDisplayed)
                 MessageManager.Instance?.SetShopOpen(false);
 
-            _videoView.Show(
-                canSkip,
-                MarkVideoWatched,
-                OpenFirstPlanet);
-            // Keep the completed confirmation available if saving or loading is rejected.
-            _videoView.SetConfirmationHandler(() =>
-            {
-                _videoView.StopPlayback();
-                OpenFirstPlanet();
-                return false;
-            });
             var lines = new[]
             {
                 Line(T("meta_tutorial_step9_dialog_1"), CharacterMood.Thinking, _robotSpeakerId),
@@ -1183,11 +1172,22 @@ namespace PlanetBuilder.Messages.Tutorial
                 Line(T("meta_tutorial_step9_dialog_9"), CharacterMood.Confused)
             };
 
-            ShowNonBlockingDialog(
-                "MetaPlanetTutorial.FirstOrder",
-                lines,
-                _videoView.SetDialogCompleted,
-                _videoView.DialogView);
+            _videoView.Show(
+                canSkip,
+                MarkVideoWatched,
+                OpenFirstPlanet,
+                onPlaybackReady: () => ShowNonBlockingDialog(
+                    "MetaPlanetTutorial.FirstOrder",
+                    lines,
+                    _videoView.SetDialogCompleted,
+                    _videoView.DialogView));
+            // Keep the completed confirmation available if saving or loading is rejected.
+            _videoView.SetConfirmationHandler(() =>
+            {
+                _videoView.StopPlayback();
+                OpenFirstPlanet();
+                return false;
+            });
         }
         private void StartClickStep(string stepId, string hint, GameObject target, Action completed)
         {

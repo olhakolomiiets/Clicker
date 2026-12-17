@@ -8,6 +8,7 @@ namespace PlanetBuilder.Messages
 
         private void OnEnable()
         {
+            PlanetInputBlocker.Register(this);
             TryRegister();
         }
 
@@ -16,8 +17,20 @@ namespace PlanetBuilder.Messages
             TryRegister();
         }
 
+        private void Update()
+        {
+            // Also handles late MessageManager creation and CanvasGroup-only hiding.
+            TryRegister();
+        }
+
         private void TryRegister()
         {
+            if (!PlanetInputBlocker.IsWindowVisible(this))
+            {
+                UnregisterFromMessages();
+                return;
+            }
+
             if (_messageManager != null)
                 return;
 
@@ -28,6 +41,18 @@ namespace PlanetBuilder.Messages
         }
 
         private void OnDisable()
+        {
+            PlanetInputBlocker.Unregister(this);
+            UnregisterFromMessages();
+        }
+
+        private void OnDestroy()
+        {
+            PlanetInputBlocker.Unregister(this);
+            UnregisterFromMessages();
+        }
+
+        private void UnregisterFromMessages()
         {
             if (_messageManager != null)
                 _messageManager.UnregisterModalWindow(this);

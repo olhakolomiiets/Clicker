@@ -368,11 +368,20 @@ namespace PlanetBuilder.Messages
 
             _showing = true;
             _videoView.DialogView.SetPortraitHidden(true);
+            DialogData dialog = _activeDialog;
             _videoView.Show(_videoClip, _dialogId,
-                canSkip: false, onVideoCompleted: null, onCompleted: HandleConfirmed, loopUntilConfirmed: true);
-            _videoView.SetConfirmationHandler(TryConfirm);
-            if (_videoView.isActiveAndEnabled && _dialogManager.StartDialog(_activeDialog) && _showing)
+                canSkip: false, onVideoCompleted: null, onCompleted: HandleConfirmed, loopUntilConfirmed: true,
+                onPlaybackReady: () =>
+                {
+                    if (_showing && ReferenceEquals(_activeDialog, dialog) &&
+                        !_dialogManager.StartDialog(dialog))
+                        StopPresentation();
+                });
+            if (_showing && _videoView.isActiveAndEnabled)
+            {
+                _videoView.SetConfirmationHandler(TryConfirm);
                 return true;
+            }
 
             StopPresentation();
             return false;

@@ -1,7 +1,5 @@
 using UnityEngine;
 using System.Collections;
-using PlanetBuilder.Messages;
-using PlanetBuilder.Messages.Tutorial;
 
 public class DragRotateGPT : MonoBehaviour
 {
@@ -45,8 +43,23 @@ public class DragRotateGPT : MonoBehaviour
     // Для сохранения позиции камеры при анимации
     private Vector3 savedCamPos;
     private bool hasSavedCamPos;
-    private TutorialInteractionOverlay _tutorialOverlay;
-    private bool _waitForTutorialRelease;
+    private bool _waitForInputRelease;
+    private int _dragFingerId = -1;
+
+    private void OnDisable()
+    {
+        CancelManualGesture();
+        _waitForInputRelease = true;
+    }
+
+    private void CancelManualGesture()
+    {
+        isDragging = false;
+        currentDragRotationSpeed = 0f;
+        lastTouchDistance = 0f;
+        _dragFingerId = -1;
+        _waitForInputRelease |= Input.touchCount > 0 || Input.GetMouseButton(0);
+    }
 
     void Start()
     {
@@ -61,29 +74,26 @@ public class DragRotateGPT : MonoBehaviour
 
     void Update()
     {
-        if (_tutorialOverlay == null && MessageManager.Instance != null)
-            _tutorialOverlay = MessageManager.Instance.GetComponentInChildren<TutorialInteractionOverlay>(true);
+        bool inputBlocked = PlanetInputBlocker.IsRotationBlocked();
+        if (inputBlocked || isAutoZooming)
+            CancelManualGesture();
 
-        if (PlanetInputBlocker.HasActiveBlockers ||
-            (_tutorialOverlay != null && _tutorialOverlay.IsBlockingMetaPlanetInput))
+        if (_waitForInputRelease)
         {
-            isDragging = false;
-            currentDragRotationSpeed = 0f;
+            if (Input.touchCount == 0 && !Input.GetMouseButton(0))
+                _waitForInputRelease = false;
+
+            inputBlocked = true;
+        }
+
+        if (PlanetInputBlocker.PausesAutomaticRotation)
+        {
             currentAutoRotationSpeed = 0f;
-            _waitForTutorialRelease = true;
             return;
         }
 
-        if (_waitForTutorialRelease)
-        {
-            if (Input.touchCount > 0 || Input.GetMouseButton(0))
-                return;
-
-            _waitForTutorialRelease = false;
-        }
-
         // Если не происходит автоматическая анимация зума, обрабатываем пользовательский ввод
-        if (!isAutoZooming)
+        if (!isAutoZooming && !inputBlocked)
         {
             if (Input.touchCount == 2)
             {
@@ -93,9 +103,13 @@ public class DragRotateGPT : MonoBehaviour
             {
                 HandleSingleTouchRotation();
             }
-            else
+            else if (Input.touchCount == 0)
             {
                 HandleMouseInput();
+            }
+            else
+            {
+                CancelManualGesture();
             }
 
             // Зум колесиком мыши (меняем zoomParam)
@@ -139,7 +153,17 @@ public class DragRotateGPT : MonoBehaviour
         Touch touch0 = Input.GetTouch(0);
         Touch touch1 = Input.GetTouch(1);
 
-        if (touch0.phase == TouchPhase.Began || touch1.phase == TouchPhase.Began)
+        isDragging = false;
+        _dragFingerId = -1;
+        if (touch0.phase == TouchPhase.Ended || touch0.phase == TouchPhase.Canceled ||
+            touch1.phase == TouchPhase.Ended || touch1.phase == TouchPhase.Canceled)
+        {
+            lastTouchDistance = 0f;
+            return;
+        }
+
+        if (lastTouchDistance <= 0f ||
+            touch0.phase == TouchPhase.Began || touch1.phase == TouchPhase.Began)
         {
             lastTouchDistance = Vector2.Distance(touch0.position, touch1.position);
             isDragging = false; // не вращаем объект при двух пальцах
@@ -162,13 +186,15 @@ public class DragRotateGPT : MonoBehaviour
     void HandleSingleTouchRotation()
     {
         Touch touch = Input.GetTouch(0);
+        lastTouchDistance = 0f;
 
         if (touch.phase == TouchPhase.Began)
         {
             dragStartPos = touch.position;
+            _dragFingerId = touch.fingerId;
             isDragging = true;
         }
-        else if (touch.phase == TouchPhase.Moved)
+        else if (touch.phase == TouchPhase.Moved && isDragging && touch.fingerId == _dragFingerId)
         {
             Vector2 dragDelta = touch.position - dragStartPos;
             float rotationYSpeed = -dragDelta.x * rotationSpeed;
@@ -185,9 +211,11 @@ public class DragRotateGPT : MonoBehaviour
             currentDragRotationSpeed = rotationYSpeed;
             dragStartPos = touch.position;
         }
-        else if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+        else if ((touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) &&
+                 isDragging && touch.fingerId == _dragFingerId)
         {
             isDragging = false;
+            _dragFingerId = -1;
             currentAutoRotationSpeed = currentDragRotationSpeed;
         }
     }
@@ -202,7 +230,7 @@ public class DragRotateGPT : MonoBehaviour
             dragStartPos = Input.mousePosition;
             isDragging = true;
         }
-        else if (Input.GetMouseButton(0))
+        else if (Input.GetMouseButton(0) && isDragging)
         {
             Vector2 currentPos = Input.mousePosition;
             Vector2 dragDelta = currentPos - dragStartPos;
@@ -220,7 +248,7 @@ public class DragRotateGPT : MonoBehaviour
             currentDragRotationSpeed = rotationYSpeed;
             dragStartPos = currentPos;
         }
-        else if (Input.GetMouseButtonUp(0))
+        else if (Input.GetMouseButtonUp(0) && isDragging)
         {
             isDragging = false;
             currentAutoRotationSpeed = currentDragRotationSpeed;

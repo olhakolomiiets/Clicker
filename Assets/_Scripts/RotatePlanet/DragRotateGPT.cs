@@ -1,46 +1,46 @@
-using UnityEngine;
+п»їusing UnityEngine;
 using System.Collections;
 
 public class DragRotateGPT : MonoBehaviour
 {
     private Vector2 dragStartPos;
-    private float lastTouchDistance = 0f; // Для расчёта пинч-зума
+    private float lastTouchDistance = 0f; // Р”Р»СЏ СЂР°СЃС‡С‘С‚Р° РїРёРЅС‡-Р·СѓРјР°
 
-    [Header("Настройки вращения объекта")]
-    [Tooltip("Множитель для преобразования смещения в скорость вращения (°/пиксель)")]
+    [Header("РќР°СЃС‚СЂРѕР№РєРё РІСЂР°С‰РµРЅРёСЏ РѕР±СЉРµРєС‚Р°")]
+    [Tooltip("РњРЅРѕР¶РёС‚РµР»СЊ РґР»СЏ РїСЂРµРѕР±СЂР°Р·РѕРІР°РЅРёСЏ СЃРјРµС‰РµРЅРёСЏ РІ СЃРєРѕСЂРѕСЃС‚СЊ РІСЂР°С‰РµРЅРёСЏ (В°/РїРёРєСЃРµР»СЊ)")]
     public float rotationSpeed = 0.5f;
-    [Tooltip("Максимальный угол наклона по оси X (наклон объекта вперёд/назад)")]
+    [Tooltip("РњР°РєСЃРёРјР°Р»СЊРЅС‹Р№ СѓРіРѕР» РЅР°РєР»РѕРЅР° РїРѕ РѕСЃРё X (РЅР°РєР»РѕРЅ РѕР±СЉРµРєС‚Р° РІРїРµСЂС‘Рґ/РЅР°Р·Р°Рґ)")]
     public float maxRotationX = 80f;
-    [Tooltip("Базовая скорость авто-вращения (°/сек) по оси Y (вращение объекта вокруг вертикали)")]
+    [Tooltip("Р‘Р°Р·РѕРІР°СЏ СЃРєРѕСЂРѕСЃС‚СЊ Р°РІС‚Рѕ-РІСЂР°С‰РµРЅРёСЏ (В°/СЃРµРє) РїРѕ РѕСЃРё Y (РІСЂР°С‰РµРЅРёРµ РѕР±СЉРµРєС‚Р° РІРѕРєСЂСѓРі РІРµСЂС‚РёРєР°Р»Рё)")]
     public float autoRotateSpeed = 2f;
-    [Tooltip("Коэффициент затухания скорости (чем выше, тем быстрее скорость придёт к базовой)")]
+    [Tooltip("РљРѕСЌС„С„РёС†РёРµРЅС‚ Р·Р°С‚СѓС…Р°РЅРёСЏ СЃРєРѕСЂРѕСЃС‚Рё (С‡РµРј РІС‹С€Рµ, С‚РµРј Р±С‹СЃС‚СЂРµРµ СЃРєРѕСЂРѕСЃС‚СЊ РїСЂРёРґС‘С‚ Рє Р±Р°Р·РѕРІРѕР№)")]
     public float deceleration = 2f;
 
-    [Header("Настройки камеры и зума (через параметр)")]
-    [Tooltip("Камера, которую зумим. Если не задана, используется Camera.main")]
+    [Header("РќР°СЃС‚СЂРѕР№РєРё РєР°РјРµСЂС‹ Рё Р·СѓРјР° (С‡РµСЂРµР· РїР°СЂР°РјРµС‚СЂ)")]
+    [Tooltip("РљР°РјРµСЂР°, РєРѕС‚РѕСЂСѓСЋ Р·СѓРјРёРј. Р•СЃР»Рё РЅРµ Р·Р°РґР°РЅР°, РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ Camera.main")]
     public Camera targetCamera;
-    [Tooltip("Позиция камеры при zoomParam = 0 (например, дальняя)")]
-    public Vector3 startCamPos = new Vector3(-2f, 97f, -97f);  // Скрин №1
-    [Tooltip("Позиция камеры при zoomParam = 1 (например, ближняя)")]
-    public Vector3 endCamPos = new Vector3(-1.4f, 43.9f, -47.5f);   // Скрин №2
-    [Tooltip("Начальное значение зума (0 = startCamPos, 1 = endCamPos)")]
-    public Vector3 shopCamPos = new Vector3(-2f, 74.4f, -119.6f);   // Скрин №3
-    [Tooltip("Начальное значение зума (0 = startCamPos, 1 = endCamPos)")]
+    [Tooltip("РџРѕР·РёС†РёСЏ РєР°РјРµСЂС‹ РїСЂРё zoomParam = 0 (РЅР°РїСЂРёРјРµСЂ, РґР°Р»СЊРЅСЏСЏ)")]
+    public Vector3 startCamPos = new Vector3(-2f, 97f, -97f);  // РЎРєСЂРёРЅ в„–1
+    [Tooltip("РџРѕР·РёС†РёСЏ РєР°РјРµСЂС‹ РїСЂРё zoomParam = 1 (РЅР°РїСЂРёРјРµСЂ, Р±Р»РёР¶РЅСЏСЏ)")]
+    public Vector3 endCamPos = new Vector3(-1.4f, 43.9f, -47.5f);   // РЎРєСЂРёРЅ в„–2
+    [Tooltip("РќР°С‡Р°Р»СЊРЅРѕРµ Р·РЅР°С‡РµРЅРёРµ Р·СѓРјР° (0 = startCamPos, 1 = endCamPos)")]
+    public Vector3 shopCamPos = new Vector3(-2f, 74.4f, -119.6f);   // РЎРєСЂРёРЅ в„–3
+    [Tooltip("РќР°С‡Р°Р»СЊРЅРѕРµ Р·РЅР°С‡РµРЅРёРµ Р·СѓРјР° (0 = startCamPos, 1 = endCamPos)")]
     public float zoomParam = 0f;
-    [Tooltip("Скорость изменения zoomParam при колёсике мыши")]
+    [Tooltip("РЎРєРѕСЂРѕСЃС‚СЊ РёР·РјРµРЅРµРЅРёСЏ zoomParam РїСЂРё РєРѕР»С‘СЃРёРєРµ РјС‹С€Рё")]
     public float mouseZoomSpeed = 0.5f;
-    [Tooltip("Скорость изменения zoomParam при пинч-жесте (масштаб в пикселях)")]
+    [Tooltip("РЎРєРѕСЂРѕСЃС‚СЊ РёР·РјРµРЅРµРЅРёСЏ zoomParam РїСЂРё РїРёРЅС‡-Р¶РµСЃС‚Рµ (РјР°СЃС€С‚Р°Р± РІ РїРёРєСЃРµР»СЏС…)")]
     public float pinchZoomSpeed = 0.001f;
 
-    // Внутренние переменные (скорости вращения в °/сек)
-    private float currentAutoRotationSpeed = 0f; // авто-вращение по оси Y
-    private float currentDragRotationSpeed = 0f;   // скорость, полученная от перетаскивания (ось Y)
+    // Р’РЅСѓС‚СЂРµРЅРЅРёРµ РїРµСЂРµРјРµРЅРЅС‹Рµ (СЃРєРѕСЂРѕСЃС‚Рё РІСЂР°С‰РµРЅРёСЏ РІ В°/СЃРµРє)
+    private float currentAutoRotationSpeed = 0f; // Р°РІС‚Рѕ-РІСЂР°С‰РµРЅРёРµ РїРѕ РѕСЃРё Y
+    private float currentDragRotationSpeed = 0f;   // СЃРєРѕСЂРѕСЃС‚СЊ, РїРѕР»СѓС‡РµРЅРЅР°СЏ РѕС‚ РїРµСЂРµС‚Р°СЃРєРёРІР°РЅРёСЏ (РѕСЃСЊ Y)
     private bool isDragging = false;
 
-    // Флаг, запрещающий ввод во время анимации зума
+    // Р¤Р»Р°Рі, Р·Р°РїСЂРµС‰Р°СЋС‰РёР№ РІРІРѕРґ РІРѕ РІСЂРµРјСЏ Р°РЅРёРјР°С†РёРё Р·СѓРјР°
     private bool isAutoZooming = false;
 
-    // Для сохранения позиции камеры при анимации
+    // Р”Р»СЏ СЃРѕС…СЂР°РЅРµРЅРёСЏ РїРѕР·РёС†РёРё РєР°РјРµСЂС‹ РїСЂРё Р°РЅРёРјР°С†РёРё
     private Vector3 savedCamPos;
     private bool hasSavedCamPos;
     private bool _waitForInputRelease;
@@ -61,8 +61,11 @@ public class DragRotateGPT : MonoBehaviour
         _waitForInputRelease |= Input.touchCount > 0 || Input.GetMouseButton(0);
     }
 
+    private ObjectPlaceRotator placeRotator;
+
     void Start()
     {
+        placeRotator = GetComponent<ObjectPlaceRotator>();
         if (targetCamera == null)
         {
             targetCamera = Camera.main;
@@ -74,7 +77,8 @@ public class DragRotateGPT : MonoBehaviour
 
     void Update()
     {
-        bool inputBlocked = PlanetInputBlocker.IsRotationBlocked();
+        bool inputBlocked = PlanetInputBlocker.IsRotationBlocked() ||
+            (placeRotator != null && placeRotator.IsFlatMode && placeRotator.IsProcessingPurchase);
         if (inputBlocked || isAutoZooming)
             CancelManualGesture();
 
@@ -92,7 +96,7 @@ public class DragRotateGPT : MonoBehaviour
             return;
         }
 
-        // Если не происходит автоматическая анимация зума, обрабатываем пользовательский ввод
+        // Р•СЃР»Рё РЅРµ РїСЂРѕРёСЃС…РѕРґРёС‚ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєР°СЏ Р°РЅРёРјР°С†РёСЏ Р·СѓРјР°, РѕР±СЂР°Р±Р°С‚С‹РІР°РµРј РїРѕР»СЊР·РѕРІР°С‚РµР»СЊСЃРєРёР№ РІРІРѕРґ
         if (!isAutoZooming && !inputBlocked)
         {
             if (Input.touchCount == 2)
@@ -112,28 +116,34 @@ public class DragRotateGPT : MonoBehaviour
                 CancelManualGesture();
             }
 
-            // Зум колесиком мыши (меняем zoomParam)
+            // Р—СѓРј РєРѕР»РµСЃРёРєРѕРј РјС‹С€Рё (РјРµРЅСЏРµРј zoomParam)
             float scroll = Input.GetAxis("Mouse ScrollWheel");
             if (Mathf.Abs(scroll) > 0.001f && targetCamera != null)
             {
-                // scroll > 0 => приближаемся к endCamPos (увеличиваем zoomParam)
+                // scroll > 0 => РїСЂРёР±Р»РёР¶Р°РµРјСЃСЏ Рє endCamPos (СѓРІРµР»РёС‡РёРІР°РµРј zoomParam)
                 zoomParam += scroll * mouseZoomSpeed;
                 zoomParam = Mathf.Clamp01(zoomParam);
                 UpdateCameraPosition();
             }
         }
 
-        // Если пользователь не взаимодействует (независимо от анимации), объект продолжает авто-вращение
+        // Р•СЃР»Рё РїРѕР»СЊР·РѕРІР°С‚РµР»СЊ РЅРµ РІР·Р°РёРјРѕРґРµР№СЃС‚РІСѓРµС‚ (РЅРµР·Р°РІРёСЃРёРјРѕ РѕС‚ Р°РЅРёРјР°С†РёРё), РѕР±СЉРµРєС‚ РїСЂРѕРґРѕР»Р¶Р°РµС‚ Р°РІС‚Рѕ-РІСЂР°С‰РµРЅРёРµ
         if (!isDragging)
         {
             float targetSpeed = (currentAutoRotationSpeed >= 0f) ? autoRotateSpeed : -autoRotateSpeed;
             currentAutoRotationSpeed = Mathf.Lerp(currentAutoRotationSpeed, targetSpeed, deceleration * Time.deltaTime);
-            transform.Rotate(Vector3.up, currentAutoRotationSpeed * Time.deltaTime, Space.World);
+            if (placeRotator != null && placeRotator.IsFlatMode)
+            {
+                if (!placeRotator.IsProcessingPurchase)
+                    transform.Rotate(placeRotator.FlatWorldNormal, currentAutoRotationSpeed * Time.deltaTime, Space.World);
+            }
+            else
+                transform.Rotate(Vector3.up, currentAutoRotationSpeed * Time.deltaTime, Space.World);
         }
     }
 
     /// <summary>
-    /// Линейно интерполирует позицию камеры от startCamPos к endCamPos по zoomParam.
+    /// Р›РёРЅРµР№РЅРѕ РёРЅС‚РµСЂРїРѕР»РёСЂСѓРµС‚ РїРѕР·РёС†РёСЋ РєР°РјРµСЂС‹ РѕС‚ startCamPos Рє endCamPos РїРѕ zoomParam.
     /// </summary>
     void UpdateCameraPosition()
     {
@@ -143,7 +153,7 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     /// <summary>
-    /// Обработка пинч-зума (изменение zoomParam) при двух пальцах.
+    /// РћР±СЂР°Р±РѕС‚РєР° РїРёРЅС‡-Р·СѓРјР° (РёР·РјРµРЅРµРЅРёРµ zoomParam) РїСЂРё РґРІСѓС… РїР°Р»СЊС†Р°С….
     /// </summary>
     void HandlePinchZoom()
     {
@@ -166,7 +176,7 @@ public class DragRotateGPT : MonoBehaviour
             touch0.phase == TouchPhase.Began || touch1.phase == TouchPhase.Began)
         {
             lastTouchDistance = Vector2.Distance(touch0.position, touch1.position);
-            isDragging = false; // не вращаем объект при двух пальцах
+            isDragging = false; // РЅРµ РІСЂР°С‰Р°РµРј РѕР±СЉРµРєС‚ РїСЂРё РґРІСѓС… РїР°Р»СЊС†Р°С…
             return;
         }
 
@@ -181,7 +191,7 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     /// <summary>
-    /// Вращение объекта одним касанием.
+    /// Р’СЂР°С‰РµРЅРёРµ РѕР±СЉРµРєС‚Р° РѕРґРЅРёРј РєР°СЃР°РЅРёРµРј.
     /// </summary>
     void HandleSingleTouchRotation()
     {
@@ -221,7 +231,7 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     /// <summary>
-    /// Вращение объекта мышью (левая кнопка).
+    /// Р’СЂР°С‰РµРЅРёРµ РѕР±СЉРµРєС‚Р° РјС‹С€СЊСЋ (Р»РµРІР°СЏ РєРЅРѕРїРєР°).
     /// </summary>
     void HandleMouseInput()
     {
@@ -256,11 +266,11 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     //=====================================================
-    //      Публичные методы для анимационного зума
+    //      РџСѓР±Р»РёС‡РЅС‹Рµ РјРµС‚РѕРґС‹ РґР»СЏ Р°РЅРёРјР°С†РёРѕРЅРЅРѕРіРѕ Р·СѓРјР°
     //=====================================================
 
     /// <summary>
-    /// Сохраняет текущую позицию камеры и плавно зумит до максимума (endCamPos) за заданное время.
+    /// РЎРѕС…СЂР°РЅСЏРµС‚ С‚РµРєСѓС‰СѓСЋ РїРѕР·РёС†РёСЋ РєР°РјРµСЂС‹ Рё РїР»Р°РІРЅРѕ Р·СѓРјРёС‚ РґРѕ РјР°РєСЃРёРјСѓРјР° (endCamPos) Р·Р° Р·Р°РґР°РЅРЅРѕРµ РІСЂРµРјСЏ.
     /// </summary>
     public void SaveAndZoomToMax(float duration)
     {
@@ -273,7 +283,7 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     /// <summary>
-    /// Плавно возвращает камеру с максимума к сохранённой позиции за заданное время, если сохранённая позиция имеется.
+    /// РџР»Р°РІРЅРѕ РІРѕР·РІСЂР°С‰Р°РµС‚ РєР°РјРµСЂСѓ СЃ РјР°РєСЃРёРјСѓРјР° Рє СЃРѕС…СЂР°РЅС‘РЅРЅРѕР№ РїРѕР·РёС†РёРё Р·Р° Р·Р°РґР°РЅРЅРѕРµ РІСЂРµРјСЏ, РµСЃР»Рё СЃРѕС…СЂР°РЅС‘РЅРЅР°СЏ РїРѕР·РёС†РёСЏ РёРјРµРµС‚СЃСЏ.
     /// </summary>
     public void ZoomBack(float duration)
     {
@@ -284,8 +294,8 @@ public class DragRotateGPT : MonoBehaviour
     }
 
     /// <summary>
-    /// Корутина для плавного перемещения камеры между двумя позициями за duration секунд.
-    /// Во время анимации отключается пользовательский ввод.
+    /// РљРѕСЂСѓС‚РёРЅР° РґР»СЏ РїР»Р°РІРЅРѕРіРѕ РїРµСЂРµРјРµС‰РµРЅРёСЏ РєР°РјРµСЂС‹ РјРµР¶РґСѓ РґРІСѓРјСЏ РїРѕР·РёС†РёСЏРјРё Р·Р° duration СЃРµРєСѓРЅРґ.
+    /// Р’Рѕ РІСЂРµРјСЏ Р°РЅРёРјР°С†РёРё РѕС‚РєР»СЋС‡Р°РµС‚СЃСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊСЃРєРёР№ РІРІРѕРґ.
     /// </summary>
     private IEnumerator ZoomCameraCoroutine(Vector3 fromPos, Vector3 toPos, float duration)
     {

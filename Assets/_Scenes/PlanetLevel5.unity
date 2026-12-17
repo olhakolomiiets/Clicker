@@ -1471,6 +1471,14 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6463384455088755697, guid: 3e444625a10054349b42b1a3e3c32610, type: 3}
+      propertyPath: InitialModule.startSize.scalar
+      value: 1.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 6463384455088755697, guid: 3e444625a10054349b42b1a3e3c32610, type: 3}
+      propertyPath: InitialModule.startSize.minScalar
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 6463384455088755699, guid: 3e444625a10054349b42b1a3e3c32610, type: 3}
       propertyPath: m_Name
       value: LeavesSpin_green
@@ -35539,6 +35547,37 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a7d29b4de6a62cd478939b8adc6c3390, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+--- !u!1 &1675699213
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1675699214}
+  m_Layer: 4
+  m_Name: FlatRotationAxis
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1675699214
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1675699213}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0.27721158, y: -0.35209072, z: -0.11208941, w: 0.88691705}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 8889672783975255859}
+  m_LocalEulerAnglesHint: {x: 24.381, y: -48.932, z: -25.634}
 --- !u!1001 &1684442896
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -36911,7 +36950,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: -0.2572068, y: -0.2626715, z: 0.6575077, w: -0.6576716}
   m_LocalPosition: {x: 0, y: -18, z: 13}
-  m_LocalScale: {x: 20.3048, y: 20.31863, z: 16.98605}
+  m_LocalScale: {x: 17.856056, y: 17.86822, z: 14.937546}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 499131224}
@@ -52325,9 +52364,16 @@ MonoBehaviour:
   _uiController: {fileID: 1975725909}
   flatMode: 1
   flatShowcaseEuler: {x: -29.919, y: 53.432, z: 12.617}
-  flatLocalNormal: {x: 0, y: 0, z: 1}
-  flatTurnObjectToCamera: 0
+  flatLocalNormal: {x: 1, y: 0, z: 0}
+  flatTurnObjectToCamera: 1
   flatCameraMoveDuration: 0.7
+  flatRotationAxis: {fileID: 1675699214}
+  flatPurchaseTilt: 15
+  flatPurchaseZoom: 0.25
+  flatObjectFocus: 1
+  flatRotationDuration: 1
+  flatShowcaseHold: 1
+  flatCameraReturnDuration: 0.7
 --- !u!135 &6324490447685927638
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -53106,6 +53152,7 @@ Transform:
   - {fileID: 82742861}
   - {fileID: 1305591952}
   - {fileID: 408095847}
+  - {fileID: 1675699214}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: -29.919, y: 53.432, z: 12.617}
 --- !u!4 &9044069003140693741

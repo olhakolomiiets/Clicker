@@ -40,6 +40,28 @@ public class ObjectPlaceRotator : MonoBehaviour
     [Tooltip("Camera move duration (zoom out to startCamPos and back), seconds")]
     [SerializeField] private float flatCameraMoveDuration = 0.7f;
 
+    [Tooltip("Child marker: local Y must point perpendicular to the actual planet surface.")]
+    [SerializeField] private Transform flatRotationAxis;
+
+    [Header("Flat purchase showcase")]
+    [SerializeField, Range(0f, 45f)] private float flatPurchaseTilt = 15f;
+    [SerializeField, Range(0f, 0.8f)] private float flatPurchaseZoom = 0.25f;
+    [SerializeField, Range(0f, 1f)] private float flatObjectFocus = 1f;
+    [SerializeField, Min(0f)] private float flatRotationDuration = 1f;
+    [SerializeField, Min(0f)] private float flatShowcaseHold = 1f;
+    [SerializeField, Min(0f)] private float flatCameraReturnDuration = 0.7f;
+
+    internal bool IsFlatMode => flatMode;
+
+    internal Vector3 FlatWorldNormal => transform.rotation * GetFlatLocalNormal();
+
+    private Vector3 GetFlatLocalNormal()
+    {
+        if (flatRotationAxis != null && flatRotationAxis.IsChildOf(transform))
+            return (Quaternion.Inverse(transform.rotation) * flatRotationAxis.up).normalized;
+        return flatLocalNormal.sqrMagnitude > 0.000001f ? flatLocalNormal.normalized : Vector3.up;
+    }
+
     private void Start()
     {
         dragRotateGPT = GetComponent<DragRotateGPT>();
@@ -88,7 +110,7 @@ public class ObjectPlaceRotator : MonoBehaviour
             if (currentDist < zoomOutDist - 0.1f)
             {
                 cameraMoved = true;
-                StartCoroutine(MoveCamera(zoomOutPos));
+                yield return StartCoroutine(MoveCamera(zoomOutPos));
             }
         }
 
@@ -134,19 +156,37 @@ public class ObjectPlaceRotator : MonoBehaviour
             // Add degrees rotation on the axises
             targetRotation *= Quaternion.Euler(0f, 0f, 0f);
 
-            float duration = 1f;
+            Transform cam = flatMode ? CameraToMove : null;
+            Vector3 cameraStart = cam != null ? cam.position : Vector3.zero;
+            Vector3 cameraEnd = cameraStart;
+            if (flatMode && cam != null)
+            {
+                Vector3 localOffset = Quaternion.Inverse(transform.rotation) *
+                    (targetObjectTransform.position - transform.position);
+                Vector3 targetPosition = transform.position + targetRotation * localOffset;
+                Vector3 focusOffset = Vector3.ProjectOnPlane(targetPosition - transform.position, cam.forward);
+                cameraEnd = Vector3.Lerp(cameraStart, transform.position, flatPurchaseZoom)
+                    + focusOffset * flatObjectFocus;
+            }
+            float duration = flatMode ? flatRotationDuration : 1f;
             float elapsed = 0f;
+            Quaternion initialRotation = transform.rotation;
 
             while (elapsed < duration)
             {
                 float interpolationFactor = Mathf.Clamp01(elapsed / duration);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, interpolationFactor);
+                transform.rotation = flatMode
+                    ? Quaternion.Slerp(initialRotation, targetRotation, Mathf.SmoothStep(0f, 1f, interpolationFactor))
+                    : Quaternion.Slerp(transform.rotation, targetRotation, interpolationFactor);
 
+                if (cam != null)
+                    cam.position = Vector3.Lerp(cameraStart, cameraEnd, Mathf.SmoothStep(0f, 1f, interpolationFactor));
                 elapsed += Time.deltaTime;
                 yield return null;
             }
 
             transform.rotation = targetRotation;
+            if (cam != null) cam.position = cameraEnd;
 
             targetObjectTransform.gameObject.SetActive(true);
             PlanetObject planetObject = targetObjectTransform.GetComponent<PlanetObject>();
@@ -159,7 +199,9 @@ public class ObjectPlaceRotator : MonoBehaviour
             if (!_purchaseVisuals.Contains(planetObject))
                 _purchaseVisuals.Add(planetObject);
 
-            yield return new WaitForSecondsRealtime(1f);
+            yield return new WaitForSecondsRealtime(flatMode ? flatShowcaseHold : 1f);
+            if (cam != null)
+                yield return StartCoroutine(MoveCamera(cameraStart, flatCameraReturnDuration));
 
             Debug.Log("Rotation completed!");
         }
@@ -177,22 +219,29 @@ public class ObjectPlaceRotator : MonoBehaviour
         if (transform.parent != null)
             showcase = transform.parent.rotation * showcase;
 
-        if (!flatTurnObjectToCamera)
-            return showcase;
 
-        Vector3 normal = showcase * flatLocalNormal.normalized;
+
+        Vector3 normal = showcase * GetFlatLocalNormal();
 
         // Object direction from the plane center as it will be in the showcase pose
         Vector3 localDir = Quaternion.Inverse(transform.rotation) * (targetObjectTransform.position - transform.position);
         Vector3 objectOnPlane = Vector3.ProjectOnPlane(showcase * localDir, normal);
-        Vector3 cameraOnPlane = Vector3.ProjectOnPlane(GetFlatCameraPos() - transform.position, normal);
+        Vector3 cameraOnPlane = Vector3.ProjectOnPlane(CameraToMove.position - transform.position, normal);
 
         // Object is near the center or camera is right above the plane: no spin needed
-        if (objectOnPlane.sqrMagnitude < 0.0001f || cameraOnPlane.sqrMagnitude < 0.0001f)
-            return showcase;
+        Quaternion result = showcase;
+        if (flatTurnObjectToCamera && objectOnPlane.sqrMagnitude >= 0.0001f && cameraOnPlane.sqrMagnitude >= 0.0001f)
+        {
+            float angle = Vector3.SignedAngle(objectOnPlane, cameraOnPlane, normal);
+            result = Quaternion.AngleAxis(angle, normal) * showcase;
+        }
 
-        float angle = Vector3.SignedAngle(objectOnPlane, cameraOnPlane, normal);
-        return Quaternion.AngleAxis(angle, normal) * showcase;
+        // Tilt the surface normal toward the camera, without introducing roll.
+        Vector3 view = (CameraToMove.position - transform.position).normalized;
+        if (Vector3.Dot(normal, view) < 0f) normal = -normal;
+        Vector3 tiltedNormal = Vector3.RotateTowards(normal, view,
+            flatPurchaseTilt * Mathf.Deg2Rad, 0f);
+        return Quaternion.FromToRotation(normal, tiltedNormal) * result;
     }
 
     private Transform CameraToMove =>
@@ -202,16 +251,18 @@ public class ObjectPlaceRotator : MonoBehaviour
     private Vector3 GetFlatCameraPos() =>
         dragRotateGPT != null ? dragRotateGPT.startCamPos : CameraToMove.position;
 
-    private IEnumerator MoveCamera(Vector3 to)
+    private IEnumerator MoveCamera(Vector3 to) => MoveCamera(to, flatCameraMoveDuration);
+
+    private IEnumerator MoveCamera(Vector3 to, float duration)
     {
         Transform cam = CameraToMove;
         Vector3 from = cam.position;
         float elapsed = 0f;
 
-        while (elapsed < flatCameraMoveDuration)
+        while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
-            cam.position = Vector3.Lerp(from, to, Mathf.SmoothStep(0f, 1f, elapsed / flatCameraMoveDuration));
+            cam.position = Vector3.Lerp(from, to, Mathf.SmoothStep(0f, 1f, elapsed / duration));
             yield return null;
         }
 
